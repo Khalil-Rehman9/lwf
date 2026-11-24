@@ -1,0 +1,615 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alex · UI handoff previews</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Alex (Light Work Finance) UI handoff. Static preview, synthetic data only.
+   Design language follows the YouTube OS handoff example: dark preview bar, pill nav rail, soft cards, pill buttons, glass top bar.
+   Brand colour: #108474 (tailwind "brand"). Light default; dark = data-theme="dark" on <html>. */
+:root{
+  --brand:#108474;--brand-d:#0b6358;--brand-soft:#e4f3f0;--mint:#9be8d6;
+  --bg:#fdfdfd;--canvas:#f6f7f8;--surface:#ffffff;--soft:#f6f7f8;--soft2:#eef0f2;--line:#e5e7eb;--border:#e5e7eb;--field:#868b93;
+  --text:#111827;--text2:#374151;--muted:#6b7280;--ink:#111827;--on-ink:#fff;
+  --ok-bg:#ecfdf5;--ok-fg:#065f46;--warn-bg:#fffbeb;--warn-fg:#92400e;--err-bg:#fef2f2;--err-fg:#991b1b;--info-bg:#f0f9ff;--info-fg:#075985;--idle-bg:#f3f4f6;--idle-fg:#374151;--br-bg:rgba(16,132,116,.10);--br-fg:#0d6e61;
+  --dis-bg:#e6e8eb;--dis-fg:#555a62;--hover:#f1f2f4;--glass:rgba(255,255,255,.88);--glassline:rgba(229,231,235,.8);
+  --shadow:0 1px 2px rgba(16,24,40,.04),0 10px 30px rgba(16,24,40,.04);--lift:0 18px 40px rgba(16,24,40,.10);--primary-sh:0 6px 16px rgba(16,132,116,.28);
+  --scrim:rgba(17,24,39,.42);--link:#0d6e61;--pv:36px;
+  --c-open-bg:#ecfdf5;--c-open-bd:#a7f3d0;--c-open-fg:#065f46;--c-book-bg:rgba(16,132,116,.15);--c-conf-bg:#108474;--c-blk-bg:#f3f4f6;
+}
+:root[data-theme="dark"]{
+  --brand:#2bb8a2;--brand-d:#2bb8a2;--brand-soft:#12332e;--bg:#0e0f11;--canvas:#0e0f11;--surface:#17181b;--soft:#1e2024;--soft2:#26282d;--line:#26282d;--border:#2f3137;--field:#757b86;
+  --text:#f2f3f5;--text2:#cfd2d8;--muted:#9ea2ab;--ink:#eceef2;--on-ink:#111214;
+  --ok-bg:#12291f;--ok-fg:#6ee7b7;--warn-bg:#33280f;--warn-fg:#fcd34d;--err-bg:#3a1716;--err-fg:#fca5a5;--info-bg:#10283a;--info-fg:#7dd3fc;--idle-bg:#26282d;--idle-fg:#b9bdc5;--br-bg:rgba(43,184,162,.16);--br-fg:#5fe0cb;
+  --dis-bg:#2a2c31;--dis-fg:#b0b4bc;--hover:#26282d;--glass:rgba(14,15,17,.86);--glassline:rgba(47,49,55,.7);
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 30px rgba(0,0,0,.25);--lift:0 18px 40px rgba(0,0,0,.45);--primary-sh:0 6px 16px rgba(0,0,0,.4);--scrim:rgba(0,0,0,.62);--link:#5fe0cb;
+  --c-open-bg:#12291f;--c-open-bd:#1f5a43;--c-open-fg:#6ee7b7;--c-book-bg:rgba(43,184,162,.22);--c-conf-bg:#1d8f7e;--c-blk-bg:#26282d;
+}
+*{box-sizing:border-box}
+html{color-scheme:light}:root[data-theme="dark"]{color-scheme:dark}
+body{margin:0;background:var(--canvas);color:var(--text);font:14px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;min-height:100vh;overflow-x:hidden}
+a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
+[hidden]{display:none!important}
+h1,h2,h3,h4,p,ul,ol,dl,dd{margin:0}ul,ol{padding:0;list-style:none}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}.tab{font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}.small{font-size:12px}.sp{flex:1}.nw{white-space:nowrap}
+.row{display:flex;align-items:center;gap:10px}.row-w{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.col{display:flex;flex-direction:column;gap:10px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* preview bar: NOT part of the product */
+.pv{position:sticky;top:0;z-index:60;height:var(--pv);display:flex;align-items:center;gap:12px;padding:0 12px;background:#111214;color:#f2f3f5;font-size:11px;overflow-x:auto;scrollbar-width:none;white-space:nowrap}
+.pv::-webkit-scrollbar{display:none}
+.pv b{font-weight:600;color:var(--mint);letter-spacing:.02em;text-transform:uppercase;font-size:11px}
+.pv .grp{display:flex;align-items:center;gap:4px;padding-right:12px;border-right:1px solid #3a3d44;flex:none}
+.pv .grp:last-child{border:0}
+.pv .lab{color:#b9bdc5;margin-right:2px}
+.pv button{all:unset;cursor:pointer;box-sizing:border-box;min-height:24px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:500;color:#e6e8eb;display:inline-flex;align-items:center;border:1px solid #3a3d44;transition:background-color .2s}
+.pv button:hover{background:#26282d}
+.pv button[aria-pressed=true]{background:var(--mint);border-color:var(--mint);color:#0b1f1b;font-weight:600}
+.pv button:focus-visible{outline:2px solid var(--mint);outline-offset:1px}
+
+/* shell */
+.app{display:flex;min-height:calc(100vh - var(--pv))}
+.rail{width:216px;flex:none;background:var(--surface);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:12px;gap:2px;position:sticky;top:var(--pv);height:calc(100vh - var(--pv));align-self:flex-start;overflow-y:auto;scrollbar-width:thin}
+.lockup{display:flex;align-items:center;gap:10px;padding:6px 8px 14px}
+.lockup b{display:block;font-size:14px;letter-spacing:-.02em;line-height:1.2}.lockup span.s{font-size:11px;color:var(--muted)}
+.mark{width:28px;height:28px;border-radius:9px;background:var(--brand);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:14px;flex:none}
+.nv{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:12px;min-height:40px;padding:0 12px;border-radius:999px;color:var(--text);font-size:14px;font-weight:500;position:relative;width:100%;flex:none;transition:background-color .2s,color .2s}
+.nv:hover{background:var(--hover)}
+.nv[aria-current=page]{background:var(--ink);color:var(--on-ink);font-weight:600}
+.nv:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.nv svg{flex:none}
+.nv .m{margin-left:auto;font-size:10px;font-weight:700;min-width:18px;height:18px;border-radius:9px;padding:0 5px;display:flex;align-items:center;justify-content:center;background:var(--brand);color:#fff}
+.nv .m.w{background:#d9930d}
+.glabel{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:10px 12px 4px}
+.rail hr{border:0;border-top:1px solid var(--line);margin:8px 0;width:100%}
+.rail .bot{margin-top:auto;padding-top:8px}
+.who{display:flex;align-items:center;gap:10px;padding:6px 8px;border-top:1px solid var(--line);margin-top:8px;padding-top:12px}
+.who b{display:block;font-size:13px}.who .s{font-size:11px;color:var(--muted)}
+.circ{width:36px;height:36px;border-radius:50%;border:1px solid var(--border);background:var(--surface);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex:none}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.topbar{position:sticky;top:var(--pv);z-index:15;display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--glass);-webkit-backdrop-filter:saturate(1.4) blur(12px);backdrop-filter:saturate(1.4) blur(12px);border-bottom:1px solid var(--glassline);flex-wrap:wrap}
+.crumb{display:flex;align-items:center;gap:8px;min-width:0}
+.crumb b{font-weight:700;letter-spacing:-.02em;font-size:15px;white-space:nowrap}.crumb .here{color:var(--muted);font-size:14px;white-space:nowrap}
+.page{padding:20px 16px 40px;display:flex;flex-direction:column;gap:16px;max-width:1280px;width:100%}.page.enter{animation:rise .35s cubic-bezier(.2,.7,.2,1)}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.foot{padding:0 16px 40px;text-align:center;font-size:12px;color:var(--muted)}
+
+/* buttons */
+.btn{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border-radius:999px;border:1px solid var(--field);background:var(--surface);color:var(--text);font-size:14px;font-weight:500;white-space:nowrap;transition:transform .18s cubic-bezier(.2,.7,.2,1),background-color .2s,box-shadow .2s}
+.btn:hover{background:var(--hover);transform:translateY(-1px);text-decoration:none}
+.btn:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.btn-p{background:var(--brand);color:#fff;border-color:var(--brand);font-weight:600;box-shadow:var(--primary-sh)}
+.btn-p:hover{background:var(--brand);opacity:.92}
+.btn-sm{min-height:34px;padding:0 12px;font-size:13px}.btn-lg{min-height:48px;padding:0 22px;font-size:15px}
+.btn-d{background:var(--surface);border-color:var(--err-fg);color:var(--err-fg);font-weight:600}.btn-d:hover{background:var(--err-bg)}
+.btn-w{width:100%}
+.btn:disabled,.btn[aria-disabled=true]{background:var(--dis-bg)!important;color:var(--dis-fg)!important;border-color:var(--dis-bg)!important;cursor:not-allowed;box-shadow:none!important;transform:none!important}
+.linkb{all:unset;cursor:pointer;color:var(--link);font-weight:500;font-size:inherit}.linkb:hover{text-decoration:underline}.linkb:focus-visible{outline:2px solid var(--brand);outline-offset:2px;border-radius:4px}
+.reason{display:flex;gap:6px;align-items:flex-start;font-size:12px;color:var(--muted);margin-top:6px}
+
+/* cards, pills, fields */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow);overflow:hidden}
+.card>header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:14px 20px;border-bottom:1px solid var(--line)}
+.card>header h2{font-size:15px;font-weight:600;letter-spacing:-.01em}
+.card>.bd{padding:20px}
+.card.lift{transition:transform .25s,box-shadow .25s}.card.lift:hover{transform:translateY(-3px);box-shadow:var(--lift)}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:14px 16px;box-shadow:var(--shadow)}
+.eyebrow{font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.phead{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
+.phead h1{font-size:32px;font-weight:600;letter-spacing:-.025em;line-height:1.1}
+.phead p{margin-top:6px;color:var(--muted);font-size:14px}
+.pill{display:inline-flex;align-items:center;gap:6px;min-height:24px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:500;background:var(--idle-bg);color:var(--idle-fg);white-space:nowrap}
+.p-ok{background:var(--ok-bg);color:var(--ok-fg)}.p-warn{background:var(--warn-bg);color:var(--warn-fg)}.p-err{background:var(--err-bg);color:var(--err-fg)}.p-info{background:var(--info-bg);color:var(--info-fg)}.p-br{background:var(--br-bg);color:var(--br-fg)}
+.fld{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:13px;font-weight:600;color:var(--text2)}
+.inp{display:block;box-sizing:border-box;min-height:40px;padding:0 14px;border:1px solid var(--field);border-radius:14px;background:var(--surface);color:var(--text);font:inherit;font-weight:400;font-size:14px;transition:border-color .2s,box-shadow .2s;max-width:100%}
+textarea.inp{padding:10px 14px;min-height:84px;line-height:1.5;width:100%}
+.inp:focus{outline:0;border-color:var(--brand);box-shadow:0 0 0 4px rgba(16,132,116,.16)}
+.inp:disabled{background:var(--dis-bg);color:var(--dis-fg);border-color:var(--dis-bg);cursor:not-allowed}
+select.inp{cursor:pointer;padding-right:8px}
+.chk{display:flex;gap:8px;align-items:center;font-size:14px;cursor:pointer;min-height:40px}.chk input{width:18px;height:18px;accent-color:var(--brand)}
+.bar{height:6px;border-radius:999px;background:var(--soft2);overflow:hidden;width:80px;display:inline-block}.bar>span{display:block;height:100%;border-radius:999px;background:var(--brand);transition:width .4s}.bar.hot>span{background:#ef4444}
+.seg{display:inline-flex;padding:4px;background:var(--soft2);border-radius:999px;gap:2px;max-width:100%;overflow-x:auto;scrollbar-width:none}
+.seg button{all:unset;box-sizing:border-box;cursor:pointer;min-height:34px;padding:0 14px;border-radius:999px;font-size:13px;font-weight:500;color:var(--muted);display:inline-flex;align-items:center;white-space:nowrap}
+.seg button:hover{color:var(--text)}.seg button[aria-pressed=true]{background:var(--ink);color:var(--on-ink);font-weight:600}
+.seg button:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
+.note{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:14px;font-size:13px;background:var(--soft);border:1px solid var(--line)}
+.note.warn{background:var(--warn-bg);color:var(--warn-fg);border-color:transparent}.note.err{background:var(--err-bg);color:var(--err-fg);border-color:transparent}.note.ok{background:var(--ok-bg);color:var(--ok-fg);border-color:transparent}.note.info{background:var(--info-bg);color:var(--info-fg);border-color:transparent}
+.empty{border:1px dashed var(--field);border-radius:18px;padding:32px 16px;text-align:center;color:var(--muted);font-size:14px}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:5px 0;font-size:14px}.kv dt{color:var(--muted)}.kv dd{text-align:right;min-width:0;overflow-wrap:anywhere}
+.divide>li{padding:10px 0;border-bottom:1px solid var(--line)}.divide>li:last-child{border:0;padding-bottom:0}.divide>li:first-child{padding-top:0}
+.grid{display:grid;gap:16px}.grid>*{min-width:0}.g2{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:2fr 1fr}.g3e{grid-template-columns:repeat(3,minmax(0,1fr))}
+.stats{display:grid;gap:12px;grid-template-columns:repeat(6,minmax(0,1fr))}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:12px 16px;box-shadow:var(--shadow)}
+.stat .l{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.stat .v{font-size:22px;font-weight:600;letter-spacing:-.02em;margin-top:2px}.stat .sb{font-size:12px;color:var(--muted)}
+.filters{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px}
+
+/* tables */
+.tbl-wrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow)}
+table.tbl{width:100%;border-collapse:collapse;font-size:14px}
+table.tbl th{text-align:left;font-weight:500;color:var(--muted);font-size:12px;letter-spacing:.04em;text-transform:uppercase;padding:12px 14px;background:var(--soft);white-space:nowrap}
+table.tbl td{padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+table.tbl tbody tr{transition:background-color .15s}table.tbl tbody tr:hover{background:var(--soft)}
+table.tbl tr:last-child td{border-bottom:0}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+
+/* switch pill (as in the app) */
+.sw{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:6px;min-height:26px;padding:0 10px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--muted);font-size:12px;font-weight:500;transition:background-color .2s,border-color .2s}
+.sw i{width:8px;height:8px;border-radius:50%;background:#cbd5e1;transition:background-color .2s}
+.sw[aria-checked=true]{border-color:var(--brand);background:var(--br-bg);color:var(--br-fg)}.sw[aria-checked=true] i{background:var(--brand)}
+.sw.danger[aria-checked=true]{border-color:#f59e0b;background:var(--warn-bg);color:var(--warn-fg)}.sw.danger[aria-checked=true] i{background:#f59e0b}
+.sw:disabled{opacity:.5;cursor:not-allowed}
+.sw:not(:disabled):hover{background:var(--hover)}
+.sw:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.swrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+
+/* tabs (floor) */
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.tabs button{all:unset;cursor:pointer;box-sizing:border-box;padding:8px 14px;margin-bottom:-1px;border-bottom:2px solid transparent;color:var(--text2);font-size:14px;white-space:nowrap}
+.tabs button:hover{color:var(--text)}.tabs button[aria-selected=true]{border-color:var(--brand);color:var(--br-fg);font-weight:600}
+.tabs button:focus-visible{outline:2px solid var(--brand);outline-offset:-2px;border-radius:8px}
+
+/* live call card */
+.live{background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:12px;transition:transform .25s,box-shadow .25s}
+.live:hover{transform:translateY(-3px);box-shadow:var(--lift)}
+.live.stale{border-color:#fbbf24;opacity:.85}
+.live .steps{display:flex;flex-wrap:wrap;gap:6px}
+.live .steps li{font-size:12px;border:1px solid var(--border);border-radius:999px;padding:2px 10px;color:var(--muted)}
+.live .steps li.done{background:var(--brand);border-color:var(--brand);color:#fff}.live .steps li.cur{border-color:var(--brand);color:var(--br-fg);font-weight:600}
+.live .say{font-style:italic;color:var(--text2);min-height:40px;font-size:14px}
+.pulse{display:inline-block;width:8px;height:8px;border-radius:50%;background:#10b981;margin-right:6px;animation:pulse 1.4s ease-out infinite}
+.pulse.ring{background:#0ea5e9;animation-duration:.9s}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(16,185,129,.55)}100%{box-shadow:0 0 0 9px rgba(16,185,129,0)}}
+.wave{display:inline-flex;gap:2px;align-items:center;height:14px;margin-left:6px}.wave i{width:3px;background:var(--brand);border-radius:2px;animation:wave 1s ease-in-out infinite}
+.wave i:nth-child(2){animation-delay:.15s}.wave i:nth-child(3){animation-delay:.3s}.wave i:nth-child(4){animation-delay:.45s}
+@keyframes wave{0%,100%{height:4px}50%{height:14px}}
+
+/* transcript */
+.tr{display:flex;gap:12px;font-size:14px}.tr.hm{flex-direction:row-reverse}
+.tr .t{width:44px;flex:none;font-size:12px;color:var(--muted)}.tr .b{max-width:82%;border-radius:16px;padding:8px 12px;background:var(--br-bg)}.tr.hm .b{background:var(--soft2)}
+.tr .b small{display:block;font-size:11px;font-weight:600;color:var(--muted)}
+.tool{display:inline-block;border:1px solid var(--border);background:var(--soft);border-radius:8px;padding:2px 8px;font-family:'JetBrains Mono',monospace;font-size:12px}
+
+/* calendar */
+.cal{display:grid;grid-template-columns:minmax(0,1fr) 20rem;gap:16px;align-items:start}
+.calw{overflow-x:auto}
+table.cg{width:100%;min-width:640px;table-layout:fixed;border-collapse:collapse;font-size:12px}
+table.cg th{background:var(--soft);padding:8px 4px;text-align:center;font-weight:500;color:var(--muted);border-bottom:1px solid var(--line)}
+table.cg th.tm{width:56px;text-align:left;padding-left:10px}table.cg th.today{background:var(--br-bg);color:var(--br-fg);font-weight:600}
+table.cg tbody th{background:transparent;text-align:left;padding:4px 10px;font-weight:400}
+table.cg td{padding:2px;border-bottom:1px solid var(--line)}
+.cell{all:unset;box-sizing:border-box;display:block;width:100%;height:30px;line-height:28px;border-radius:8px;border:1px solid;padding:0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;transition:transform .12s,box-shadow .15s}
+.cell:hover{transform:translateY(-1px);box-shadow:0 4px 10px rgba(16,24,40,.12)}
+.cell:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
+.cell.open{background:var(--c-open-bg);border-color:var(--c-open-bd);color:var(--c-open-fg)}
+.cell.booked{background:var(--c-book-bg);border-color:var(--brand);color:var(--br-fg)}
+.cell.confirmed{background:var(--c-conf-bg);border-color:var(--c-conf-bg);color:#fff}
+.cell.blocked{background:var(--c-blk-bg);border-color:var(--border);color:var(--muted)}
+.cell.past{opacity:.55}.cell.sel{box-shadow:0 0 0 2px var(--text)}
+.legend{display:flex;flex-wrap:wrap;gap:14px;padding:10px 14px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:4px;border:1px solid;vertical-align:-2px;margin-right:4px}
+
+/* settings rows */
+.srow{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}.srow:last-child{border:0}
+.srow .tt{font-weight:600;font-size:14px}.srow .hh{font-size:12px;color:var(--muted);max-width:560px;margin-top:2px}
+.num{width:112px}
+dl.int{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;font-size:14px}dl.int dt{color:var(--muted)}
+
+/* overview */
+.hero{position:relative;overflow:hidden;border-radius:22px;color:#fff;padding:28px 28px 26px;display:flex;flex-direction:column;gap:14px;min-height:190px;justify-content:flex-end;
+ background-color:#0a3d36;background-image:linear-gradient(90deg,rgba(4,26,22,.9) 0%,rgba(4,26,22,.5) 45%,rgba(4,26,22,.2) 100%),radial-gradient(ellipse 40% 80% at 70% 40%,rgba(155,232,214,.5),rgba(155,232,214,0) 70%),repeating-linear-gradient(90deg,#0b4a41 0,#108474 8px,#1fa592 11px,#0d5b50 15px,#083d35 21px,#14907f 26px,#0a4a41 31px);background-size:100% 100%,100% 100%,620px 100%;animation:drift 26s linear infinite}
+@keyframes drift{from{background-position:0 0,0 0,0 0}to{background-position:0 0,0 0,620px 0}}
+.hero h1{font-size:30px;letter-spacing:-.025em;line-height:1.1;font-weight:600;margin:0}.hero p{max-width:620px;color:#d6f1ea}
+.hero .hp{display:inline-flex;align-items:center;min-height:28px;padding:0 12px;border-radius:999px;background:rgba(4,26,22,.7);border:1px solid rgba(255,255,255,.22);font-size:12px;color:#fff}
+.gal{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+.gal .card{cursor:pointer;padding:16px 18px;display:flex;flex-direction:column;gap:6px}
+.gal .card b{font-size:15px}.gal .card span{font-size:13px;color:var(--muted)}
+.gal .ic{width:36px;height:36px;border-radius:12px;background:var(--br-bg);color:var(--br-fg);display:flex;align-items:center;justify-content:center;margin-bottom:6px}
+.sw-pal{display:flex;flex-wrap:wrap;gap:10px}.sw-pal div{width:112px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--surface);font-size:12px}
+.sw-pal i{display:block;height:40px}.sw-pal span{display:block;padding:6px 8px;font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted)}
+
+/* login */
+.lg{min-height:calc(100vh - var(--pv));display:grid;grid-template-columns:1.1fr 1fr;background:var(--canvas)}
+.lg .art{padding:48px;display:flex;flex-direction:column;justify-content:flex-end;gap:14px;border-radius:0}
+.lg .formside{display:flex;flex-direction:column;justify-content:center;padding:24px;max-width:420px;width:100%;margin:0 auto;animation:rise .35s}
+.lg form{display:flex;flex-direction:column;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:22px;box-shadow:var(--shadow)}
+.lg h1{font-size:20px;font-weight:600;margin:0}
+
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:#111214;color:#fff;padding:10px 16px;border-radius:999px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:100;max-width:90vw;text-align:center}
+.toast.on{opacity:1;transform:translateX(-50%)}
+
+@media (max-width:1100px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.cal{grid-template-columns:1fr}}
+@media (max-width:900px){
+  .g3,.g2,.g3e{grid-template-columns:1fr}
+  .lg{grid-template-columns:1fr}.lg .art{display:none}
+}
+@media (max-width:760px){
+  .app{flex-direction:column}
+  .rail{position:sticky;top:var(--pv);width:100%;height:auto;flex-direction:row;overflow-x:auto;padding:8px 10px;gap:4px;z-index:20;border-right:0;border-bottom:1px solid var(--line);align-self:stretch;scrollbar-width:none}
+  .rail .lockup,.rail .glabel,.rail hr,.rail .bot,.rail .who{display:none}
+  .nv{width:auto;min-height:36px;padding:0 12px;gap:8px}
+  .topbar{position:static}
+  .phead h1{font-size:26px}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .page{padding:16px 12px 32px}.card>.bd{padding:14px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="pv" id="pv"></div>
+<div id="root"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+"use strict";
+/* ---------- synthetic data (invented names, masked phones) ---------- */
+const ROLES={admin:"admin",operator:"operator",viewer:"tal (viewer)"};
+const USERS={admin:"admin",operator:"operator",viewer:"tal"};
+const A="admin",O="operator",V="viewer";
+const MATRIX={view:[A,O,V],recordings:[A,O,V],booking_manage:[A,O,V],leads_manage:[A,O],call_now:[A,O],campaign_manage:[A,O],dnc_add:[A,O],dnc_delete:[A],kill_switch_on:[A,O],kill_switch_off:[A],mode_live:[A],sms_toggle:[A],dialer_links:[A],test_numbers:[A],agent_versions:[A],show_numbers:[A,O],audit_view:[A],health_view:[A,O],qa_view:[A,O],calls_manage:[A,O]};
+const S={route:"overview",role:"admin",theme:"light",mode:"test",envLive:false,kill:false,dialer:true,health:"clear",floorData:"busy",floorTab:"floor",
+ loginState:"default",calView:"week",calWeek:0,calSel:null,sms:false,tenDlc:false,
+ flags:{},ruleList:null,callsPage:1,uploadOpen:false,notice:{},seedRan:null,lastCalls:null};
+const can=p=>MATRIX[p].includes(S.role);
+const eff=()=>S.mode==="live"&&S.envLive?"live":"test";
+
+const LEADS=[
+ {id:"l1",name:"Jordan & Casey Rivera",addr:"1420 Orchard Test Dr",city:"Northridge",zip:"91324",phone:"(818) ···-0036",pt:"mobile",avm:912000,eq:604000,debt:308000,ltv:34,rate:3.25,lender:"Sample Mutual Bank",type:"Single family",yr:1974,st:"booked",att:2,fl:{sup:0,con:1,app:1,dnc:0},warn:[],last:"Tue, Nov 24, 10:42 AM",next:null,cs:"web form 2026-11-02"},
+ {id:"l2",name:"Morgan Ellis",addr:"88 Cedar Placeholder Ln",city:"Granada Hills",zip:"91344",phone:"(818) ···-0112",pt:"landline",avm:1040000,eq:760000,debt:280000,ltv:27,rate:2.875,lender:"Example Credit Union",type:"Single family",yr:1968,st:"callback",att:1,fl:{sup:0,con:1,app:1,dnc:0},warn:[],last:"Tue, Nov 24, 9:15 AM",next:"Tue, Nov 24, 5:30 PM",cs:"web form 2026-10-21"},
+ {id:"l3",name:"Taylor & Sam Nguyen",addr:"2207 Sample Ridge Ct",city:"Porter Ranch",zip:"91326",phone:"(818) ···-0471",pt:"mobile",avm:1325000,eq:890000,debt:435000,ltv:33,rate:3.5,lender:"Demo Home Loans",type:"Single family",yr:1989,st:"in_progress",att:1,fl:{sup:0,con:1,app:1,dnc:0},warn:[],last:"Tue, Nov 24, 11:18 AM",next:null,cs:"mailer reply 2026-11-09"},
+ {id:"l4",name:"Avery Brooks",addr:"615 Fictional Vista Ave",city:"Chatsworth",zip:"91311",phone:"(818) ···-0529",pt:"mobile",avm:788000,eq:211000,debt:577000,ltv:73,rate:4.75,lender:"Sample Mutual Bank",type:"Condo",yr:1991,st:"new",att:0,fl:{sup:0,con:0,app:1,dnc:0},warn:["Missing consent"],last:null,next:null,cs:null},
+ {id:"l5",name:"Riley & Dana Patel",addr:"39 Demo Canyon Rd",city:"Northridge",zip:"91325",phone:"(818) ···-0803",pt:"mobile",avm:1105000,eq:402000,debt:703000,ltv:64,rate:5.125,lender:"Example Credit Union",type:"Single family",yr:1982,st:"declined",att:3,fl:{sup:1,con:1,app:1,dnc:0},warn:[],last:"Mon, Nov 23, 2:40 PM",next:null,cs:"web form 2026-09-30"},
+ {id:"l6",name:"Quinn Hartley",addr:"1710 Placeholder Pkwy",city:"Granada Hills",zip:"91344",phone:"(818) ···-0245",pt:"voip",avm:698000,eq:-12000,debt:710000,ltv:102,rate:6.0,lender:"Demo Home Loans",type:"Townhouse",yr:2003,st:"removed",att:2,fl:{sup:1,con:1,app:0,dnc:1},warn:["LTV over 100%","Phone type unknown"],last:"Mon, Nov 23, 11:05 AM",next:null,cs:"web form 2026-10-02"},
+ {id:"l7",name:"Sky Delgado",addr:"9 Sample Meadow Way",city:"Porter Ranch",zip:"91326",phone:"(818) ···-0390",pt:"mobile",avm:1480000,eq:1120000,debt:360000,ltv:24,rate:2.75,lender:"Sample Mutual Bank",type:"Single family",yr:1995,st:"booked",att:1,fl:{sup:0,con:1,app:1,dnc:0},warn:[],last:"Tue, Nov 24, 8:55 AM",next:null,cs:"mailer reply 2026-11-12"},
+ {id:"l8",name:"Parker Lin",addr:"501 Orchard Test Dr",city:"Northridge",zip:"91324",phone:"(818) ···-0674",pt:"mobile",avm:955000,eq:520000,debt:435000,ltv:46,rate:3.875,lender:"Example Credit Union",type:"Single family",yr:1977,st:"new",att:0,fl:{sup:0,con:1,app:0,dnc:0},warn:[],last:null,next:null,cs:"web form 2026-11-14"}
+];
+const L=id=>LEADS.find(x=>x.id===id);
+const OUT={booked:["Booked with Tal","ok"],text_sent:["Text sent","br"],callback:["Asked for a call back","info"],declined:["Declined",""],voicemail:["Voicemail",""],no_answer:["No answer",""],busy:["Busy",""],wrong_number:["Wrong number","warn"],removed:["Removed (DNC)","err"],failed:["Failed","err"],timed_out:["Timed out","warn"]};
+const CALLS=[
+ {id:"c1",when:"Tue, Nov 24, 10:42 AM",lead:"l1",len:187,out:"booked",v:"A",src:"campaign",seed:0,qa:0,rec:1},
+ {id:"c2",when:"Tue, Nov 24, 10:31 AM",lead:"l7",len:152,out:"booked",v:"B",src:"campaign",seed:0,qa:0,rec:1},
+ {id:"c3",when:"Tue, Nov 24, 9:15 AM",lead:"l2",len:64,out:"callback",v:"A",src:"campaign",seed:0,qa:0,rec:1},
+ {id:"c4",when:"Tue, Nov 24, 9:02 AM",lead:"l5",len:96,out:"declined",v:"B",src:"campaign",seed:0,qa:1,rec:1},
+ {id:"c5",when:"Mon, Nov 23, 2:40 PM",lead:"l5",len:41,out:"text_sent",v:"A",src:"campaign",seed:0,qa:0,rec:1},
+ {id:"c6",when:"Mon, Nov 23, 1:12 PM",lead:"l4",len:0,out:"voicemail",v:"A",src:"campaign",seed:0,qa:0,rec:0},
+ {id:"c7",when:"Mon, Nov 23, 11:05 AM",lead:"l6",len:23,out:"removed",v:"B",src:"campaign",seed:0,qa:0,rec:1},
+ {id:"c8",when:"Mon, Nov 23, 10:48 AM",lead:"l8",len:0,out:"no_answer",v:"A",src:"call_now",seed:0,qa:0,rec:0},
+ {id:"c9",when:"Mon, Nov 23, 10:20 AM",lead:null,name:"Demo homeowner (warm)",len:132,out:"booked",v:"A",src:"seed",seed:1,qa:0,rec:0},
+ {id:"c10",when:"Fri, Nov 20, 4:05 PM",lead:"l3",len:0,out:"failed",v:"B",src:"campaign",seed:0,qa:0,rec:0}
+];
+const ownerOf=c=>c.lead?L(c.lead).name:c.name;
+const cityOf=c=>c.lead?L(c.lead).city:"Northridge";
+const dur=s=>s==null?"—":Math.floor(s/60)+":"+String(s%60).padStart(2,"0");
+const money=n=>n==null?"—":(n<0?"-":"")+"$"+Math.abs(Math.round(n)).toLocaleString("en-US");
+const hum=v=>v?v.replace(/_/g," ").replace(/^./,c=>c.toUpperCase()):"—";
+
+/* ---------- icons ---------- */
+const P={floor:'<path d="M3 12h4l3-8 4 16 3-8h4"/>',calls:'<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',leads:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',campaigns:'<path d="M4 4v17M4 5h13l-2.5 4L17 13H4"/>',calendar:'<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',dnc:'<circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/>',settings:'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',health:'<path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.500 10c0 5.400-7.500 10-7.500 10z"/>',qa:'<circle cx="12" cy="12" r="8.5"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',overview:'<rect x="3.500" y="3.500" width="7" height="7" rx="2"/><rect x="13.500" y="3.500" width="7" height="7" rx="2"/><rect x="3.500" y="13.500" width="7" height="7" rx="2"/><rect x="13.500" y="13.500" width="7" height="7" rx="2"/>',login:'<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 8l4 4-4 4M14 12H4"/>',info:'<circle cx="12" cy="12" r="8.500"/><path d="M12 11v5M12 8h.01"/>'};
+const ic=(n,s=18)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
+
+/* ---------- helpers ---------- */
+const pill=(t,tone="",title="")=>`<span class="pill ${tone?"p-"+tone:""}" ${title?`title="${title}"`:""}>${t}</span>`;
+const card=(title,body,{actions="",cls="",pad=true}={})=>`<section class="card ${cls}">${title||actions?`<header><h2>${title}</h2>${actions}</header>`:""}<div class="${pad?"bd":""}">${body}</div></section>`;
+const phead=(t,sub,right="")=>`<div class="phead"><div><h1>${t}</h1>${sub?`<p>${sub}</p>`:""}</div><div class="row-w">${right}</div></div>`;
+const empty=t=>`<div class="empty">${t}</div>`;
+const kv=(k,v)=>`<div class="kv"><dt>${k}</dt><dd>${v==null||v===""?"—":v}</dd></div>`;
+const th=a=>`<thead><tr>${a.map(h=>`<th scope="col">${h}</th>`).join("")}</tr></thead>`;
+const btn=(label,{act="",v="",dis=false,why="",sm=false,attrs=""}={})=>`<button type="button" class="btn ${v==="p"?"btn-p":v==="d"?"btn-d":""} ${sm?"btn-sm":""}" data-act="${act}" ${dis?'disabled title="'+(why||"Your role cannot do this")+'"':""} ${attrs}>${label}</button>`;
+const sw=(label,on,{act="",dis=false,why="",danger=false}={})=>`<button type="button" role="switch" class="sw ${danger?"danger":""}" aria-checked="${on}" aria-label="${label}: ${on?"on":"off"}" title="${dis&&why?why:label+": "+(on?"on":"off")}" data-act="${act}" ${dis?"disabled":""}><i></i>${label} ${on?"On":"Off"}</button>`;
+const go=(r,t,cls="")=>`<a href="#/${r}" class="${cls}">${t}</a>`;
+const sel=(name,opts,v="",dis=false)=>`<select class="inp" name="${name}" ${dis?"disabled":""}>${opts.map(o=>{const [val,l]=Array.isArray(o)?o:[o,o];return `<option value="${val}" ${val==v?"selected":""}>${l}</option>`}).join("")}</select>`;
+const fld=(label,inner,cls="")=>`<label class="fld ${cls}">${label}${inner}</label>`;
+const toast=m=>{const t=document.getElementById("toast");t.textContent=m;t.classList.add("on");clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove("on"),2600)};
+const why=p=>can(p)?"":"Your role cannot do this";
+const flagsOf=l=>S.flags[l.id]||(S.flags[l.id]={sup:!!l.fl.sup,con:!!l.fl.con,app:!!l.fl.app,dnc:!!l.fl.dnc});
+
+/* ---------- pages ---------- */
+function pageOverview(){
+ const items=[["login","Login","Username and password, 3 states","login"],["floor","Floor","Live calls, booked today, call backs, ringing / talking / stale","floor"],["calls","Calls","Filterable call list, export, QA fail badge","calls"],["call-detail","Call detail","Recording, transcript, analysis, QA checks, lead, booking","calls"],["leads","Leads","Masked phones, flags, call now, filters","leads"],["lead-detail","Lead detail","Contact, loan, outreach, notes, flags","leads"],["campaigns","Campaigns","Status, funnel counts, pause / resume / stop","campaigns"],["calendar","Calendar","Tal's week grid and list, 10-minute slots, availability","calendar"],["dnc","Do not call","Never dial or text list, add and remove with reason","dnc"],["settings","Settings","Kill switch, mode, SMS, dialer, integrations, agent versions","settings"],["health","Health","Webhooks, cron jobs, errors, audit log","health"],["qa","QA","Pass rate per guardrail, failing calls","qa"]];
+ return `<div class="hero"><span class="eyebrow" style="color:#9be8d6">LWF · Alex outbound caller</span><h1>Alex · UI handoff previews</h1><p>Every screen of the operator app as a clickable static preview. The grey Preview bar on top switches role, theme and states (mode, kill switch, dialer, live calls). All data is synthetic.</p><div class="row-w"><span class="hp">12 pages</span><span class="hp">3 roles</span><span class="hp">Light and dark</span><span class="hp">Brand #108474</span></div></div>
+ <div class="gal">${items.map(([r,t,d,i])=>`<a class="card lift" href="#/${r}" style="text-decoration:none;color:inherit"><div class="ic">${ic(i)}</div><b>${t}</b><span>${d}</span></a>`).join("")}</div>
+ ${card("Design tokens",`<div class="sw-pal">${[["Brand","#108474"],["Brand soft","rgba(16,132,116,.10)"],["Canvas","#f6f7f8"],["Card","#ffffff"],["Border","#e5e7eb"],["Text","#111827"],["Muted","#6b7280"],["OK","#065f46"],["Warn","#92400e"],["Error","#991b1b"],["Info","#075985"]].map(([n,c])=>`<div><i style="background:${c}"></i><span>${n}<br>${c}</span></div>`).join("")}</div>
+ <p class="muted small" style="margin-top:12px">Type: Inter 400 to 700, JetBrains Mono for eyebrow and code. Radii: card 22px, panel 18px, field 14px, buttons and pills 999px. Motion: 0.18s lift on buttons, 0.25s card hover, page rise 0.35s, ringing pulse on live calls.</p>`)}`;
+}
+
+function pageLogin(){
+ const msg={default:"",wrong:"Wrong username or password.",many:"Too many attempts. Wait 15 minutes and try again.",busy:""}[S.loginState];
+ return `<div class="lg"><div class="hero art" style="border-radius:0;min-height:0"><span class="eyebrow" style="color:#9be8d6">Light Work Finance</span><h1>Alex books the call.<br>You see every one.</h1><p>Live floor, recordings, bookings with Tal, and the safety switches in one place.</p></div>
+ <div class="formside"><div class="row" style="margin-bottom:20px"><div class="mark" style="width:12px;height:12px;border-radius:50%"></div><b style="font-size:18px;letter-spacing:-.01em">Alex · Light Work Finance</b></div>
+ <form data-form="login"><h1>Sign in</h1>${fld("Username",'<input class="inp" name="username" autocomplete="username" required>')}${fld("Password",'<input class="inp" name="password" type="password" autocomplete="current-password" required>')}
+ ${msg?`<p role="alert" style="color:var(--err-fg);font-size:14px;margin:0">${msg}</p>`:""}<button type="submit" class="btn btn-p btn-w" ${S.loginState==="busy"?"disabled":""}>${S.loginState==="busy"?"Signing in…":"Sign in"}</button></form>
+ <p class="muted small" style="margin-top:14px;text-align:center">Preview only. Any input signs you in as the role chosen in the Preview bar.</p></div></div>`;
+}
+
+const STEPS=["Opener","Permission to text","Number captured","Text sent","Booked with Tal"];
+function liveCards(){
+ const rows=[
+  {l:"l3",st:"in_progress",el:"2:14",step:2,say:"Great. I'll text the booking link to that mobile number right now, is that okay?",v:"A",camp:"Northridge 91324/91325 · Nov"},
+  {l:"l8",st:"ringing",el:"",step:0,say:"",v:"B",camp:"Northridge 91324/91325 · Nov"},
+  {l:"l2",st:"in_progress",el:"0:48",step:1,say:"Hi Morgan, this is Alex, an AI assistant calling for Light Work Finance. Is now a bad time?",v:"A",camp:"Granada Hills Equity",stale:true,stalemin:"31:12"}
+ ];
+ return `<ul class="grid g3e" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))">${rows.map(c=>{const l=L(c.l);return `<li class="live ${c.stale?"stale":""}">
+  <div class="row" style="align-items:flex-start;justify-content:space-between"><div><div style="font-weight:600">${l.name}</div><div class="muted small">${l.city} · ${l.phone} (test phone) · script ${c.v}</div></div>
+  <div class="col" style="align-items:flex-end;gap:4px">${c.stale?pill("Stale","warn","Over the time threshold; not counted in lines calling"):c.st==="in_progress"?pill('<span class="pulse"></span>In progress',"ok"):pill('<span class="pulse ring"></span>Ringing',"info")}${c.st==="in_progress"?`<span class="mono tab" data-elapsed="${c.stale?"1872":c.el==="2:14"?"134":"48"}" style="font-size:14px">${c.stale?c.stalemin:c.el}</span>`:""}</div></div>
+  <ol class="steps">${STEPS.map((s,i)=>`<li class="${i<c.step?"done":i===c.step&&c.st!=="ringing"?"cur":""}">${s}</li>`).join("")}</ol>
+  <p class="say">${c.say?`“${c.say}”${c.st==="in_progress"&&!c.stale?'<span class="wave"><i></i><i></i><i></i><i></i></span>':""}`:'<span class="muted" style="font-style:normal">Alex has not spoken yet.</span>'}</p>
+  <div class="row small muted" style="justify-content:space-between"><span>${c.camp}</span>${go("call-detail","Open call")}</div></li>`}).join("")}</ul>`;
+}
+function pageFloor(){
+ const busy=S.floorData==="busy";const live=eff()==="live";
+ const lines=!busy?0:S.kill?0:2;
+ const head=`<div class="panel row-w" style="justify-content:space-between;padding:12px 16px"><p style="font-size:15px;margin:0"><strong class="tab">${lines}</strong> ${lines===1?"line":"lines"} calling now <span class="muted">·</span> <strong class="tab">${busy?27:0}</strong> calls today <span class="muted">·</span> <strong class="tab">${busy?4:0}</strong> booked today${busy&&lines?'<span class="muted"> · calling: Script A (1), Script B (1)</span>':""}</p>
+ <div class="row-w small">${pill((live?"LIVE":"TEST")+" mode",live?"err":"info")}${S.kill?pill("Kill switch ON","warn"):""}${!S.dialer?pill("Dialer off","","DIALER_ENABLED is off: campaigns are paused"):""}<span class="row" style="gap:8px" title="412 of 1000 minutes this month"><span class="tab" style="color:var(--text2)">${busy?412:0} / 1000 min</span><span class="bar"><span style="width:${busy?41:0}%"></span></span></span><span class="muted" id="upd">Updated 0s ago</span></div></div>`;
+ const test=can("call_now")?card("Test Alex on your phone",`<div class="filters">${fld("Name",'<input class="inp" style="width:176px" placeholder="Your name">')}${fld("Your number",'<input class="inp" style="width:176px" inputmode="tel" placeholder="(555) 555-0100">')}${fld("Script",sel("v",[["A","Script A (ask to text)"],["B","Script B"]]))}${btn("Call me",{v:"p",act:"callme",dis:S.kill,why:"Kill switch is on, nothing will dial"})}</div><p class="muted small" style="margin-top:8px">Alex dials only the number you type. The kill switch, mode and Do not call rules still apply.</p>`):"";
+ const kn=S.kill?`<div class="note warn" role="status"><b>Kill switch is ON.</b> Nothing dials or texts until an admin turns it off. Calls already in progress are listed below until they end.</div>`:"";
+ const tabs=`<div role="tablist" class="tabs">${[["floor","Floor"],["make",`Calls to make (${busy?138:0})`],["cal","Tal's calendar"]].map(([k,l])=>`<button role="tab" aria-selected="${S.floorTab===k}" data-act="ftab" data-v="${k}">${l}</button>`).join("")}</div>`;
+ let body="";
+ if(S.floorTab==="floor"){
+  body=`<div><h2 style="font-size:14px;font-weight:600;margin-bottom:8px">Live calls</h2>${busy?liveCards():empty("No calls in progress. Calls appear here within a few seconds of dialing.")}</div>
+  <div class="grid g2">${card("Booked with Tal today ("+(busy?4:0)+")",busy?`<ul class="divide" style="font-size:14px">${[["Jordan &amp; Casey Rivera","Northridge","10:30 AM","confirmed"],["Sky Delgado","Porter Ranch","10:40 AM","booked"],["Manual booking","","1:10 PM","booked"],["Quinn Lang","Chatsworth","2:20 PM","booked"]].map(b=>`<li class="row" style="justify-content:space-between"><span><strong>${b[0]}</strong>${b[1]?`<span class="muted"> · ${b[1]}</span>`:""}</span><span class="row small"><span class="muted tab">${b[2]}</span>${pill(hum(b[3]),"ok")}</span></li>`).join("")}</ul>`:empty("No bookings yet today."))}
+  ${card("Asked for a call back ("+(busy?2:0)+")",busy?`<ul class="divide" style="font-size:14px">${[["l2","Tue, Nov 24, 5:30 PM"],["l5","Wed, Nov 25, 10:00 AM"]].map(([id,t])=>`<li class="row" style="justify-content:space-between"><a href="#/lead-detail" style="font-weight:500;color:inherit">${L(id).name}</a><span class="muted">${L(id).city} · ${t}</span></li>`).join("")}</ul>`:empty("Nobody is waiting for a call back."))}</div>`;
+ }else if(S.floorTab==="make"){
+  body=card("Calls to make",`<p><strong class="tab" style="font-size:24px">${busy?138:0}</strong> leads still pending in running campaigns.</p><p class="muted" style="margin-top:8px">${S.dialer?"The dialer is on.":"The dialer is off, so running campaigns show as paused."} ${go("campaigns","Open campaigns")}</p>`);
+ }else{
+  body=card("Tal's calendar today",busy?`<ul style="font-size:14px">${["10:30 AM · Jordan &amp; Casey Rivera · Confirmed","10:40 AM · Sky Delgado · Booked","1:10 PM · Manual booking · Booked","2:20 PM · Quinn Lang · Booked"].map(x=>`<li style="padding:4px 0">${x}</li>`).join("")}</ul>`:empty("Nothing booked today."))+`<p>${go("calendar","Open the full calendar")}</p>`;
+ }
+ return phead("Floor","Live view of Alex's calls. Times are Pacific.")+test+head+kn+tabs+body;
+}
+
+function pageCalls(){
+ const f=`<form class="panel filters" aria-label="Call filters" onsubmit="return false">${fld("Outcome",sel("o",[["","All"],...Object.keys(OUT).map(k=>[k,OUT[k][0]])]))}${fld("Script",sel("v",[["","Both"],"A","B"]))}${fld("Source",sel("s",[["","All"],["campaign","Campaign"],["call_now","Call now"],["call_me","Call me"],["seed","Seed"]]))}${fld("Mode",sel("m",[["","Both"],["test","Test"],["live","Live"]]))}${fld("From (PT)",'<input type="date" class="inp" value="2026-11-20">')}${fld("To (PT)",'<input type="date" class="inp" value="2026-11-24">')}<label class="chk"><input type="checkbox">Include seeded</label><label class="chk"><input type="checkbox">QA fail only</label>${btn("Apply",{v:"p",act:"noop"})}</form>`;
+ const rows=CALLS.filter(c=>!c.seed||false).concat(CALLS.filter(c=>c.seed)).map(c=>`<tr><td class="nw tab">${c.when}</td><td>${ownerOf(c)} ${c.seed?pill("Seeded","info"):""} ${c.qa?pill("QA fail","err","A QA guardrail failed"):""}</td><td class="nw tab">${c.lead?L(c.lead).phone:"—"}</td><td>${c.v}</td><td class="tab">${dur(c.len)}</td><td>${pill(OUT[c.out][0],OUT[c.out][1])}</td><td class="nw" style="text-align:right"><a href="#/call-detail/${c.id}" style="font-weight:500">${c.rec?"Play / Open":"Open"}</a></td></tr>`).join("");
+ return phead("Calls","1,284 calls. Seeded demo calls are hidden unless you include them.",`<a class="btn" href="#/calls" data-act="export">Export CSV</a>`)+f+`<div class="tbl-wrap"><table class="tbl">${th(["When (PT)","Homeowner","Dialed","Script","Length","Outcome",""])}<tbody>${rows}</tbody></table></div><nav class="pager" aria-label="Pagination"><span>1,284 total · page 1 of 52</span><span class="row">${btn("Previous",{act:"noop",dis:true,why:"First page"})}${btn("Next",{act:"noop"})}</span></nav>`;
+}
+
+function pageCallDetail(id){
+ const c=CALLS.find(x=>x.id===id)||CALLS[0];const l=c.lead?L(c.lead):L("l1");const manage=can("calls_manage");
+ const talk=c.len>0&&c.rec!==0||c.id==="c9";
+ const tr=[["0:00","agent","Hi, is this "+l.name.split(" ")[0]+"? This is Alex, an AI assistant calling for Light Work Finance."],["0:07","hm","Uh, yes. What's this about?"],["0:12","agent","We help Northridge homeowners see what their equity could do for them. Would it be okay if I text you a short link instead of taking your time now?"],["0:25","hm","Sure, text me. This number is fine."],["0:31","agent","Perfect. I'm sending it to your mobile now. Tal also has 10-minute slots on Thursday, would 10:30 work?"],["0:44","hm","Thursday is a holiday. Friday morning?"],["0:49","agent","Friday at 10:30 is open. I've booked it for you with Tal and the text has the details. Thanks, have a good day."]];
+ const qaFail=c.qa;
+ const qaItems=[["Max two pushes",1],["No rates quoted",!qaFail],["Identified as AI",1],["Banned words absent",1]];
+ return phead(`Call with ${ownerOf(c)}`,`${go("calls","All calls")} · ${c.when} PT`,`${c.seed?pill("Seeded","info"):""}${pill("Test","info")}${pill(OUT[c.out][0],OUT[c.out][1])}`)+
+ `<div class="grid g3"><div class="col" style="gap:16px">
+ ${card("Recording",c.rec?`<audio controls preload="none" style="width:100%"></audio><p class="muted small" style="margin-top:6px">Preview only: no audio is attached.</p>`:empty("No recording yet. "+(manage?"Try Re-fetch recording.":"")),{actions:manage?`<div class="row">${btn("Re-fetch recording",{act:"toast",v:"",sm:true,attrs:'data-v="Re-fetch queued"'})}${btn("Re-ingest",{act:"toast",sm:true,attrs:'data-v="Re-ingest queued"'})}</div>`:`<div class="row">${btn("Re-fetch recording",{sm:true,dis:true})}</div>`})}
+ ${card("Transcript",talk?`<ol class="col" style="gap:8px">${tr.map(x=>`<li class="tr ${x[1]==="hm"?"hm":""}"><span class="t tab">${x[0]}</span><div class="b"><small>${x[1]==="hm"?"Homeowner":"Alex"}</small>${x[2]}</div></li>`).join("")}</ol><div class="row-w" style="margin-top:16px;padding-top:12px;border-top:1px solid var(--line);gap:6px" aria-label="Tool calls"><span class="tool">capture_mobile · 0:27</span><span class="tool">send_text · 0:33</span><span class="tool">check_availability · 0:45</span><span class="tool">book_slot · 0:50</span></div>`:empty("No transcript yet. It arrives after the call ends."))}
+ ${card("Analysis",talk?`<dl>${kv("Summary","Homeowner agreed to a text and booked Friday 10:30 with Tal.")}${kv("Outcome",hum(c.out))}${kv("Use case","Cash out refinance")}${kv("Objection","Timing")}${kv("Summary line","Booked Fri 10:30")}${kv("Callback note",null)}${kv("Mobile number",l.phone)}</dl>`:empty("No analysis yet."))}
+ ${card("Texts",talk?`<ul class="divide" style="font-size:14px"><li><div class="row small muted" style="justify-content:space-between"><span>To ${l.phone}</span>${pill("Delivered","ok")}</div><p style="margin:4px 0 0">Hi ${l.name.split(" ")[0]}, it's Alex from Light Work Finance. Your 10-minute call with Tal is Fri 10:30 AM PT. Reply STOP to opt out.</p></li></ul>`:empty("No texts for this call."))}
+ </div><div class="col" style="gap:16px">
+ ${card("QA checks",talk?`<ul class="col" style="gap:8px;font-size:14px">${qaItems.map(q=>`<li><div class="row" style="justify-content:space-between"><span>${q[0]}</span>${pill(q[1]?"Pass":"Fail",q[1]?"ok":"err")}</div>${!q[1]?'<p class="muted small" style="margin:2px 0 0">“Rates are around 6.5% right now” at 1:02: Alex quoted a rate.</p>':""}</li>`).join("")}</ul>`:empty("Not graded (Alex did not speak)."))}
+ ${card("Lead",`<dl>${kv("Name",`<a href="#/lead-detail/${l.id}">${l.name}</a>`)}${kv("Address",`${l.addr}, ${l.city} ${l.zip}`)}${kv("AVM",money(l.avm))}${kv("Equity",money(l.eq))}${kv("LTV",l.ltv+"%")}${kv("1st rate",l.rate+"%")}${kv("Lender",l.lender)}${kv("Dialed number",`${l.phone} ${pill("test phone","info")}`)}</dl>`)}
+ ${card("Call details",`<dl>${kv("Started",c.when)}${kv("Answered",c.len?c.when:null)}${kv("Ended",c.when)}${kv("Length",dur(c.len))}${kv("Script",c.v)}${kv("Agent version","A v7")}${kv("Outcome source","Post call")}${kv("Ended by","Agent")}${kv("Source",hum(c.src))}</dl>`)}
+ ${card("Booking",c.out==="booked"?`<ul style="font-size:14px"><li class="row" style="justify-content:space-between"><span>Fri, Nov 27, 10:30 AM</span>${pill("Booked","ok")}</li></ul>`:empty("No booking from this call."))}
+ </div></div>`;
+}
+
+function flagRow(l,canManage,canDnc){
+ const f=flagsOf(l);const t=canManage?"":"Your role cannot change flags";
+ return `<div class="swrow">${sw("Suppressed",f.sup,{act:"flag",dis:!canManage,why:t}).replace('data-act="flag"',`data-act="flag" data-id="${l.id}" data-k="sup"`)}${sw("Consent",f.con,{dis:!canManage,why:t}).replace('data-act=""',`data-act="flag" data-id="${l.id}" data-k="con"`)}${sw("Approved",f.app,{dis:!canManage,why:t}).replace('data-act=""',`data-act="flag" data-id="${l.id}" data-k="app"`)}${sw("DNC",f.dnc,{dis:!canDnc||f.dnc,why:f.dnc?"On the Do not call list. An admin removes it on the Do not call page.":canDnc?"Add this number to Do not call":"Your role cannot add to Do not call"}).replace('data-act=""',`data-act="flag" data-id="${l.id}" data-k="dnc"`)}</div>`;
+}
+const showNum=(l)=>`<span class="nw tab">${l.phone}</span> ${can("show_numbers")?`<button type="button" class="linkb small" data-act="toast" data-v="Preview: reveals the full number for 30 seconds and logs it. Not shown here.">Show</button>`:""}`;
+const callNow=(l)=>btn("Call now",{act:"toast",sm:true,dis:!can("call_now")||S.kill,why:S.kill?"Kill switch is on":"Your role cannot place calls",attrs:'data-v="Preview: Alex would dial the test number"'});
+
+function pageLeads(){
+ const manage=can("leads_manage");
+ const tri=(n,l)=>fld(l,sel(n,[["","Any"],["yes","Yes"],["no","No"]]));
+ const up=manage?`<div class="panel row-w" style="justify-content:space-between"><div><b>Upload leads</b><div class="muted small">.xlsx or .csv. Phone numbers are normalized, deduplicated and checked against Do not call. A report shows what was skipped.</div></div>${btn("Choose file",{act:"upload"})}</div>`:"";
+ const upr=S.uploadOpen?`<div class="note ok" role="status"><div><b>Import report (preview).</b> 412 rows read · 389 added · 14 duplicates · 6 on Do not call · 3 invalid phone numbers.</div></div>`:"";
+ const rows=LEADS.map(l=>{const f=flagsOf(l);return `<tr><td><a href="#/lead-detail/${l.id}" style="font-weight:500;color:var(--text)">${l.name}</a>${l.warn.length?`<div>${pill(l.warn.length+" warning"+(l.warn.length>1?"s":""),"warn",l.warn.join(", "))}</div>`:""}</td><td><div>${l.addr}</div><div class="muted small">${l.city} ${l.zip}</div></td><td>${showNum(l)}<div class="muted small">${hum(l.pt)}</div></td><td class="tab">${money(l.avm)}</td><td class="tab">${money(l.eq)}</td><td class="tab" style="${l.ltv>100?"color:var(--err-fg)":""}">${l.ltv}%</td><td>${hum(l.st)}<div class="muted small">${l.att} attempt${l.att===1?"":"s"}</div></td><td style="min-width:260px">${flagRow(l,manage,can("dnc_add"))}</td><td style="text-align:right">${callNow(l)}</td></tr>`}).join("");
+ return phead("Leads","3,904 leads. Phone numbers are masked; Show reveals one number and is logged.")+up+upr+
+ `<form class="panel filters" aria-label="Lead filters" onsubmit="return false">${fld("Search",'<input class="inp" style="width:208px" placeholder="Name, address, last 4 digits">')}${fld("ZIP",'<input class="inp" style="width:84px" maxlength="5">')}${fld("City",'<input class="inp" style="width:144px">')}${fld("Status",sel("st",[["","Any"],...["new","in_progress","booked","callback","declined","removed","exhausted"].map(x=>[x,hum(x)])]))}${tri("a","Suppressed")}${tri("b","Consent")}${tri("c","Approved")}${tri("d","DNC")}<label class="chk"><input type="checkbox">Cell only</label>${btn("Apply",{v:"p",act:"noop"})}</form>
+ <div class="tbl-wrap"><table class="tbl">${th(["Homeowner","Property","Phone","AVM","Equity","LTV","Status","Flags",""])}<tbody>${rows}</tbody></table></div><nav class="pager"><span>3,904 total · page 1 of 78</span><span class="row">${btn("Previous",{act:"noop",dis:true,why:"First page"})}${btn("Next",{act:"noop"})}</span></nav>`;
+}
+
+function pageLeadDetail(id){
+ const l=L(id)||L("l1");const manage=can("leads_manage");const cs=CALLS.filter(c=>c.lead===l.id);
+ return phead(l.name,`${go("leads","All leads")} · ${l.addr}, ${l.city} ${l.zip}`,`${pill(hum(l.st))}${callNow(l)}`)+
+ `<div class="panel">${flagRow(l,manage,can("dnc_add"))}</div>
+ <div class="grid g3"><div class="col" style="gap:16px">
+ ${card("Calls",cs.length?`<ul class="divide" style="font-size:14px">${cs.map(c=>`<li class="row" style="justify-content:space-between"><a href="#/call-detail/${c.id}">${c.when}</a><span class="row small muted">script ${c.v} · ${hum(c.src)} ${pill(OUT[c.out][0],OUT[c.out][1])}</span></li>`).join("")}</ul>`:empty("No calls yet."))}
+ ${card("Texts",l.att?`<ul class="divide" style="font-size:14px"><li><div class="row small muted" style="justify-content:space-between"><span>To ${l.phone}</span>${pill("Delivered","ok")}</div><p style="margin:4px 0 0">Hi ${l.name.split(" ")[0]}, it's Alex from Light Work Finance. Here is the link to pick a 10-minute time with Tal.</p></li><li><div class="row small muted" style="justify-content:space-between"><span>From ${l.phone}</span>${pill("Received")}</div><p style="margin:4px 0 0">Thanks, will look tonight.</p></li></ul>`:empty("No texts."))}
+ ${card("Bookings",l.st==="booked"?`<ul style="font-size:14px"><li class="row" style="justify-content:space-between"><span>Fri, Nov 27, 10:30 AM</span>${pill("Booked","ok")}</li></ul>`:empty("No bookings."))}
+ ${card("Notes",manage?`<textarea class="inp" rows="4" maxlength="2000" aria-label="Notes">Prefers morning calls. Spouse joins the call.</textarea><div style="margin-top:8px">${btn("Save notes",{act:"toast",attrs:'data-v="Notes saved (preview)"'})}</div>`:`<p style="font-size:14px">Prefers morning calls. Spouse joins the call.</p>`)}
+ </div><div class="col" style="gap:16px">
+ ${card("Contact",`<dl>${kv("Phone",showNum(l))}${kv("Phone type",hum(l.pt))}${kv("Mobile captured",l.pt==="mobile"?l.phone:null)}${kv("Other numbers",null)}</dl>`)}
+ ${card("Property and loan",`<dl>${kv("AVM",money(l.avm))}${kv("Equity",money(l.eq))}${kv("Total debt",money(l.debt))}${kv("LTV",l.ltv+"%")}${kv("1st rate",l.rate+"%")}${kv("Lender",l.lender)}${kv("Type",l.type)}${kv("Year built",l.yr)}${kv("Do not mail","No")}</dl>${l.warn.length?`<div class="row-w" style="margin-top:8px;gap:6px">${l.warn.map(w=>pill(w,"warn")).join("")}</div>`:""}`)}
+ ${card("Outreach",`<dl>${kv("Attempts",l.att)}${kv("Last called",l.last)}${kv("Next call",l.next)}${kv("Consent source",l.cs)}${kv("Consent at",l.cs?"Mon, Nov 2, 3:12 PM":null)}${kv("Source file","northridge-nov-batch.xlsx")}</dl>`)}
+ </div></div>`;
+}
+
+function pageCampaigns(){
+ const manage=can("campaign_manage");
+ const C=[["Northridge Nov batch","running","ZIP 91324, 91325 · all cities · script A/B · max 3 attempts",412,138,274,96,11,"Mon, Nov 16, 9:02 AM",{dnc:6,suppressed:3,no_consent:9,max_attempts:4}],["Granada Hills equity","running","ZIP 91344 · Granada Hills · script A · max 2 attempts",180,84,96,41,5,"Wed, Nov 18, 1:30 PM",{dnc:2,no_consent:3}],["Porter Ranch warm list","paused","ZIP 91326 · all cities · script B · max 3 attempts",96,52,44,19,3,"Fri, Nov 13, 11:15 AM",{}],["Chatsworth pilot","completed","ZIP 91311 · all cities · script A · max 2 attempts",60,0,60,28,6,"Mon, Nov 2, 10:00 AM",{max_attempts:5}],["Spring mailer follow up","draft","All ZIPs · all cities · script A/B · max 3 attempts",220,220,0,0,0,"Tue, Nov 24, 8:12 AM",{}],["Old Nov test","stopped","ZIP 91324 · all cities · script A · max 1 attempt",30,18,12,2,4,"Tue, Nov 3, 4:40 PM",{campaign_stopped:4}]];
+ const disp=s=>s==="running"&&!S.dialer?"paused_dialer_off":s;
+ const tone={running:"ok",paused:"warn",paused_dialer_off:"warn",draft:"",completed:"info",stopped:"err"};
+ const SK={dnc:"On DNC list",suppressed:"Suppressed",no_consent:"No consent",max_attempts:"Max attempts",campaign_stopped:"Campaign stopped"};
+ const rows=C.map(c=>{const d=disp(c[1]);const sk=Object.entries(c[9]);const tot=sk.reduce((a,b)=>a+b[1],0);
+  return `<tr><td><div style="font-weight:500">${c[0]}</div><div class="muted small">${c[2]}</div></td><td>${pill(d==="paused_dialer_off"?"Paused — dialer off":hum(d),tone[d])}</td><td class="tab">${c[3]}</td><td class="tab">${c[4]}</td><td class="tab">${c[5]}</td><td class="tab">${c[6]}</td><td class="tab">${c[7]}</td><td>${tot?`<details><summary style="cursor:pointer" class="tab">${tot}</summary><ul class="muted small" style="margin-top:4px">${sk.map(([k,v])=>`<li>${SK[k]}: ${v}</li>`).join("")}</ul></details>`:0}</td><td class="nw">${c[8]}</td>${manage?`<td><div class="row-w" style="gap:6px">${c[1]==="running"?btn("Pause",{act:"toast",sm:true,attrs:'data-v="Preview: campaign paused"'}):""}${c[1]==="paused"||c[1]==="draft"?btn(c[1]==="draft"?"Start":"Resume",{act:"toast",v:"p",sm:true,attrs:'data-v="Preview: campaign resumed"'}):""}${["running","paused","draft"].includes(c[1])?btn("Stop",{act:"toast",v:"d",sm:true,attrs:'data-v="Preview: asks to confirm, pending leads are skipped"'}):""}${btn("Duplicate",{act:"toast",sm:true,attrs:'data-v="Preview: campaign duplicated as draft"'})}</div></td>`:`<td></td>`}</tr>`}).join("");
+ const form=manage?card("New campaign",`<div class="filters">${fld("Name",'<input class="inp" style="width:208px" placeholder="e.g. Northridge Dec">')}${fld("ZIP codes (blank = all)",'<input class="inp" style="width:176px" placeholder="91324, 91325">')}${fld("Cities (blank = all)",'<input class="inp" style="width:176px" placeholder="Northridge">')}${fld("Script",sel("v",[["A","Script A"],["B","Script B"],["AB_alternate","A/B alternate"]]))}${fld("Max attempts per lead",'<input class="inp num" type="number" value="3" min="1" max="6">')}${btn("Create campaign",{v:"p",act:"toast",attrs:'data-v="Preview: campaign created as draft"'})}</div>`):`<p class="muted" style="font-size:14px">Your role can view campaigns but not change them.</p>`;
+ return phead("Campaigns","Status mirrors the real dispatcher. When the dialer is off, running campaigns show as paused.")+form+`<div class="tbl-wrap"><table class="tbl">${th(["Campaign","Status","Leads","To go","Calls","Answered","Booked","Skipped","Created (PT)",manage?"Actions":""])}<tbody>${rows}</tbody></table></div>`;
+}
+
+/* calendar */
+const DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"],MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const BASE=Date.UTC(2026,10,23,12);
+function calDays(){return Array.from({length:7},(_,i)=>{const d=new Date(BASE+(S.calWeek*7+i)*864e5);return {key:d.toISOString().slice(0,10),label:DOW[d.getUTCDay()]+" "+MON[d.getUTCMonth()]+" "+d.getUTCDate(),today:S.calWeek===0&&i===1,dow:d.getUTCDay(),i}})}
+const TIMES=[];for(let h of [10,11,14]){for(let m=0;m<60;m+=10)TIMES.push(String(h).padStart(2,"0")+":"+String(m).padStart(2,"0"))}
+function slotOf(d,t){ /* synthetic availability: Mon-Fri 10:00-11:50 and 14:00-14:50, weekends blocked, Thanksgiving blocked */
+ const wk=d.dow===0||d.dow===6;const hol=S.calWeek===0&&d.i===3;
+ if(wk)return null;
+ const k=d.key+"|"+t;const past=S.calWeek<0||(S.calWeek===0&&(d.i<1||(d.i===1&&t<"11:30")));
+ const B={"2026-11-24|10:30":["Jordan & Casey Rivera","confirmed","l1"],"2026-11-24|10:40":["Sky Delgado","booked","l7"],"2026-11-24|14:10":["Manual booking","booked",null],"2026-11-24|14:20":["Quinn Lang","booked",null],"2026-11-25|10:20":["Taylor & Sam Nguyen","booked","l3"],"2026-11-27|10:30":["Jordan & Casey Rivera","booked","l1"],"2026-11-27|11:00":["Avery Brooks","booked","l4"],"2026-11-23|10:10":["Parker Lin","confirmed","l8"]};
+ const b=S.calWeek===0?B[k]:null;
+ if(hol)return {k,date:d.key,t,status:"blocked",by:"holiday",past,b:null,label:d.label+" "+t};
+ if(b)return {k,date:d.key,t,status:b[1],past,b:{name:b[0],lead:b[2]},label:d.label+" "+t};
+ const blocked=(t==="11:50"&&d.i===2)||(t==="14:50")||(t==="10:00"&&d.i===4);
+ return {k,date:d.key,t,status:blocked?"blocked":"open",by:blocked?"rule":null,past,b:null,label:d.label+" "+t};
+}
+function pageCalendar(){
+ const days=calDays();const edit=can("booking_manage");
+ const q=(v,a)=>`<button type="button" class="btn" data-act="${a}">${v}</button>`;
+ const wk=`<div class="seg" role="group" aria-label="View"><button aria-pressed="${S.calView==="week"}" data-act="cview" data-v="week">Week</button><button aria-pressed="${S.calView==="list"}" data-act="cview" data-v="list">List</button></div>${q("Previous week","cprev")}${q("This week","cnow")}${q("Next week","cnext")}`;
+ const slots=[];for(const t of TIMES)for(const d of days){const s=slotOf(d,t);if(s)slots.push(s)}
+ const bySlot=Object.fromEntries(slots.map(s=>[s.k,s]));
+ let main="";
+ if(S.calView==="week"){
+  const cur=S.calSel?bySlot[S.calSel]:null;
+  const grid=`<div class="tbl-wrap"><div class="calw"><table class="cg" aria-label="Week calendar, Pacific time"><thead><tr><th class="tm">PT</th>${days.map(d=>`<th class="${d.today?"today":""}">${d.label}</th>`).join("")}</tr></thead><tbody>${TIMES.map(t=>`<tr><th scope="row" class="tab">${t}</th>${days.map(d=>{const s=bySlot[d.key+"|"+t];return `<td>${s?`<button type="button" class="cell ${s.status} ${s.past?"past":""} ${S.calSel===s.k?"sel":""}" data-act="cslot" data-v="${s.k}" aria-pressed="${S.calSel===s.k}" aria-label="${s.label}, ${s.status}">${s.status==="open"?"Open":s.b?s.b.name:s.by==="holiday"?"Holiday":"Blocked"}</button>`:`<span style="display:block;height:30px"></span>`}</td>`}).join("")}</tr>`).join("")}</tbody></table></div>
+  <div class="legend"><span><i style="background:var(--c-open-bg);border-color:var(--c-open-bd)"></i>Open</span><span><i style="background:var(--c-book-bg);border-color:var(--brand)"></i>Booked</span><span><i style="background:var(--c-conf-bg);border-color:var(--c-conf-bg)"></i>Confirmed</span><span><i style="background:var(--c-blk-bg);border-color:var(--border)"></i>Blocked</span></div></div>`;
+  let side;
+  if(!cur)side=card("Slot",`<p class="muted" style="font-size:14px">Click a slot to see details and actions.</p>`);
+  else{
+   let b;
+   if(cur.b)b=`<div class="col" style="gap:12px;font-size:14px"><div><div style="font-weight:500">${cur.b.name}</div><div class="muted small">${cur.b.lead?L(cur.b.lead).phone:"No phone"} · booked by ${cur.b.lead?"Alex":"a person"}</div></div>
+    <div class="row-w" style="gap:6px">${cur.status==="booked"?btn("Confirm",{v:"p",sm:true,act:"toast",dis:!edit,attrs:'data-v="Preview: booking confirmed"'}):""}${btn("Done",{sm:true,act:"toast",dis:!edit,attrs:'data-v="Preview: marked done"'})}${btn("No-show",{sm:true,act:"toast",dis:!edit,attrs:'data-v="Preview: marked no-show"'})}${btn("Cancel",{sm:true,v:"d",act:"toast",dis:!edit,attrs:'data-v="Preview: cancelled, slot reopens"'})}</div>
+    ${fld("Move to",sel("mv",[["","Choose an open slot"],...slots.filter(x=>x.status==="open"&&!x.past).slice(0,8).map(x=>[x.k,x.label])],"",!edit))}
+    ${fld("Note",'<textarea class="inp" rows="2" style="min-height:60px" '+(edit?"":"disabled")+'>Prefers a video link.</textarea>')}</div>`;
+   else if(cur.status==="open")b=cur.past?`<p class="muted" style="font-size:14px">This slot is in the past.</p>`:`<div class="col" style="gap:12px">${fld("Who / notes",'<input class="inp" placeholder="Name and context">')}${btn("Book manually",{v:"p",act:"toast",attrs:'data-v="Preview: booked manually"'})}${fld("Reason (optional)",'<input class="inp">')}${btn("Block this slot",{act:"toast",attrs:'data-v="Preview: slot blocked"'})}</div>`;
+   else b=`<p class="muted" style="font-size:14px">${cur.by==="holiday"?"Holiday (Thanksgiving): blocked automatically.":"Blocked, so Alex will not offer it."}</p>${!cur.past&&cur.by!=="holiday"?`<div style="margin-top:10px">${btn("Unblock",{act:"toast",attrs:'data-v="Preview: slot unblocked"'})}</div>`:""}`;
+   side=card(cur.label,b,{actions:pill(hum(cur.status),{open:"ok",booked:"br",confirmed:"ok",blocked:""}[cur.status])});
+  }
+  main=`<div class="cal">${grid}<aside style="position:sticky;top:calc(var(--pv) + 70px)">${side}</aside></div>`;
+ }else{
+  const list=slots.filter(s=>s.b);
+  main=list.length?`<div class="tbl-wrap"><table class="tbl">${th(["When (PT)","Homeowner","Phone","Status","Notes"])}<tbody>${list.map(s=>`<tr><td class="nw">${s.label}</td><td>${s.b.lead?`<a href="#/lead-detail/${s.b.lead}">${s.b.name}</a>`:s.b.name}</td><td class="tab">${s.b.lead?L(s.b.lead).phone:"—"}</td><td>${pill(hum(s.status),s.status==="confirmed"?"ok":"br")}</td><td class="muted">${s.b.lead?"Booked by Alex":"Manual"}</td></tr>`).join("")}</tbody></table></div>`+(S.calWeek===0?card("Cancelled, no-show and done",`<ul style="font-size:14px"><li class="row" style="justify-content:space-between;padding:4px 0"><span>Mon, Nov 23 10:00 AM · Morgan Ellis</span>${pill("Done","ok")}</li><li class="row" style="justify-content:space-between;padding:4px 0"><span>Mon, Nov 23 11:20 AM · Manual</span>${pill("No show","warn")}</li></ul>`):""):empty("No bookings this week.");
+  main+=`<p class="muted small">${slots.filter(s=>s.status==="open"&&!s.past).length} open slot(s) left this week. Use the week view to book or block a slot.</p>`;
+ }
+ const rules=S.ruleList||(S.ruleList=[["open","Every Monday",null,"10:00","12:00",""],["open","Every Tuesday",null,"10:00","12:00",""],["open","Every Wednesday",null,"10:00","12:00",""],["open","Every Thursday",null,"10:00","12:00",""],["open","Every Friday",null,"10:00","12:00",""],["open","Every Monday",null,"14:00","15:00",""],["blocked","2026-11-24",null,"11:50","12:00","Dentist"]]);
+ const avail=card("Availability (what Alex may offer)",`<ul class="divide" style="font-size:14px;margin-bottom:16px">${rules.map((r,i)=>`<li class="row" style="justify-content:space-between;gap:8px"><span class="row-w" style="gap:8px">${pill(hum(r[0]),r[0]==="open"?"ok":"")}${r[1]} · ${r[3]} to ${r[4]} PT${r[5]?`<span class="muted"> · ${r[5]}</span>`:""}</span>${edit?btn("Remove",{sm:true,v:"d",act:"rmrule",attrs:`data-v="${i}"`}):""}</li>`).join("")}</ul>
+  ${edit?`<div class="filters">${fld("Applies to",sel("k",[["weekday","Weekday (repeats)"],["date","One date"]]))}${fld("Weekday",sel("w",["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"],"Monday"))}${fld("Date",'<input type="date" class="inp">')}${fld("From",'<input type="time" class="inp" value="10:00">')}${fld("To",'<input type="time" class="inp" value="16:00">')}${fld("Type",sel("t",[["open","Open"],["blocked","Blocked"]]))}${fld("Note",'<input class="inp" maxlength="100">')}${btn("Add rule",{v:"p",act:"toast",attrs:'data-v="Preview: rule added"'})}</div>`:""}
+  <p class="muted small" style="margin-top:8px">Pick “Weekday” or “One date” and fill the matching field. US federal holidays are blocked automatically.</p>`);
+ return phead("Tal's calendar","Pacific time. 10-minute bookings; Alex only offers open slots.",wk)+`<p style="font-size:14px;font-weight:500;margin:0">${days[0].label} to ${days[6].label}</p>`+main+avail;
+}
+
+function pageDnc(){
+ const add=can("dnc_add"),del=can("dnc_delete");
+ const R=[["(818) ···-0245","Quinn Hartley","manual","Mon, Nov 23, 11:06 AM","c7"],["(818) ···-0918","—","sms_stop","Sun, Nov 22, 6:41 PM",null],["(818) ···-0733","—","agent_request","Fri, Nov 20, 3:12 PM","c5"],["(818) ···-0150","—","import","Mon, Nov 16, 9:01 AM",null],["(818) ···-0062","Pat Okafor","manual","Thu, Nov 12, 2:30 PM",null]];
+ return phead("Do not call","Numbers Alex must never dial or text. Sources: agent request, SMS STOP, manual, import.")+
+ (add?card("Add a number",`<div class="filters">${fld("Phone number",'<input class="inp" style="width:208px" inputmode="tel" placeholder="(555) 555-0100">')}${btn("Add to Do not call",{v:"p",act:"toast",attrs:'data-v="Preview: number added and logged"'})}</div>`):"")+
+ `<div class="tbl-wrap"><table class="tbl">${th(["Number","Lead","Reason","Added (PT)","Call",del?"Remove":""])}<tbody>${R.map(r=>`<tr><td class="tab">${r[0]}</td><td>${r[1]==="—"?'<span class="muted">—</span>':r[1]}</td><td>${pill(hum(r[2]),r[2]==="manual"?"":"warn")}</td><td class="nw">${r[3]}</td><td>${r[4]?`<a href="#/call-detail/${r[4]}">Open call</a>`:"—"}</td><td>${del?`<div class="row" style="gap:6px"><input class="inp" style="width:176px;min-height:34px" placeholder="Reason (required)" aria-label="Reason for removal">${btn("Remove",{sm:true,v:"d",act:"toast",attrs:'data-v="Preview: asks to confirm, removal is logged"'})}</div>`:""}</td></tr>`).join("")}</tbody></table></div>`+
+ (!del?`<p class="muted small">Only admins can remove entries, and a reason is required.</p>`:"");
+}
+
+function pageSettings(){
+ const admin=can("dialer_links");
+ const killDis=S.kill?!can("kill_switch_off"):!can("kill_switch_on");
+ const num=(l,v,step)=>fld(l,`<input class="inp num" type="number" value="${v}" ${step?`step="${step}"`:""} ${admin?"":"disabled"}>`);
+ const checks=[["Messaging service attached",1],["10DLC campaign approved",S.tenDlc],["Opt-out keyword replies set",1],["Status callback URL reachable",1],["Compliance footer in template",1],["Callback number set",1]];
+ const smsReady=checks.every(c=>c[1]);
+ return phead("Settings",`Signed in as ${USERS[S.role]} (${S.role==="viewer"?"viewer":S.role}). Controls you cannot use are disabled; the server checks again on every change.`)+
+ `<div class="grid g2">
+ <div style="grid-column:1/-1">${card("Safety",`
+ <div class="srow"><div><div class="tt">Kill switch</div><div class="hh">ON stops every dial and text. Operators and admins can turn it on; only admins can turn it off.</div></div><div>${sw("Kill switch",S.kill,{act:"kill",danger:true,dis:killDis,why:killDis?"Your role cannot change this":""})}</div></div>
+ <div class="srow"><div><div class="tt">Outbound mode</div><div class="hh">LIVE needs two layers: the mode below AND the OUTBOUND_MODE environment variable. Admin only.</div></div><div class="col" style="align-items:flex-end;gap:4px">${sw("Live mode (database)",S.mode==="live",{act:"mode",dis:!can("mode_live"),why:"Your role cannot change this"})}<span class="small muted">Environment: ${pill(S.envLive?"live":"test",S.envLive?"err":"")} · Effective: ${pill(eff().toUpperCase(),eff()==="live"?"err":"info")}</span></div></div>
+ <div class="srow"><div><div class="tt">SMS sending</div><div class="hh">Can only be turned on when every readiness check passes. Admin only.</div></div><div class="col" style="align-items:flex-end;gap:6px">${sw("SMS sending",S.sms,{act:"sms",dis:!can("sms_toggle")||(!S.sms&&!smsReady),why:!S.sms&&!smsReady?"Readiness checks failed":"Your role cannot change this"})}${sw("10DLC approved",S.tenDlc,{act:"tendlc",dis:!can("sms_toggle"),why:"Your role cannot change this"})}</div></div>
+ <ul class="small" style="display:grid;gap:6px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));padding:4px 0 8px" aria-label="SMS readiness">${checks.map(c=>`<li class="row" style="gap:6px">${pill(c[1]?"OK":"Missing",c[1]?"ok":"err")}<span style="color:var(--text2)">${c[0]}</span></li>`).join("")}</ul>
+ <div class="srow"><div><div class="tt">Team test numbers</div><div class="hh">In TEST mode calls go only to these numbers. Stored in full, shown masked. Saving replaces the whole list, so enter every number (one per line).</div></div><div class="col" style="align-items:flex-end;gap:8px"><div class="row-w" style="justify-content:flex-end;gap:4px">${can("show_numbers")?pill("(818) ···-0036","info")+pill("(310) ···-0148","info"):'<span class="small muted">Hidden for your role</span>'}</div>${can("test_numbers")?`<div class="row-w" style="align-items:flex-end;justify-content:flex-end"><textarea class="inp" rows="3" style="width:208px" placeholder="(555) 555-0100&#10;(555) 555-0101" aria-label="Team test numbers"></textarea>${btn("Replace list",{act:"toast",attrs:'data-v="Preview: list replaced"'})}</div>`:""}</div></div>`)}</div>
+ <div style="grid-column:1/-1">${card("Dialer and links",`<div class="col" style="gap:12px;align-items:flex-start"><div class="filters">${num("Max concurrent calls",3)}${num("Minutes cap / month",1000)}${num("Window start (hour PT)",10)}${num("Window end (hour PT)",19)}${num("Cooldown (hours)",4,"0.5")}${num("Stale queued (min)",5)}${num("Stale in progress (min)",30)}</div>
+ <div class="filters">${fld("Callback number",`<input class="inp" style="width:224px" ${admin?"":"disabled"} placeholder="(···) ···-0100 (blank keeps it)">`)}${fld("Info link",`<input class="inp" style="width:288px" type="url" ${admin?"":"disabled"} value="https://example.com/info">`)}${fld("Booking link",`<input class="inp" style="width:288px" type="url" ${admin?"":"disabled"} value="https://example.com/book">`)}</div>
+ ${btn("Save dialer settings",{v:"p",act:"toast",dis:!admin,why:"Admin only",attrs:'data-v="Preview: dialer settings saved"'})}${!admin?'<p class="muted small" style="margin:0">Admin only. Values are read-only for your role.</p>':""}</div>`)}</div>
+ ${card("Demo seeds",`<p class="muted small" style="margin-bottom:12px">Alex talks to a simulated homeowner. No phone line, no real booking. The kill switch and mode still apply.</p><div class="grid g2" style="gap:8px">${[["warm","Warm: books Thursday"],["busy","Busy: call back after 5"],["hostile","Hostile: take me off"],["voicemail","Voicemail greeting"]].map(([p,l])=>`<div class="row" style="justify-content:space-between;border:1px solid var(--line);border-radius:14px;padding:8px 12px;gap:8px;flex-wrap:wrap"><span style="font-size:14px">${l}</span><span class="row" style="gap:6px">${sel("v",[["A","Script A"],["B","Script B"]],"A",!can("call_now"))}${btn("Run",{sm:true,act:"toast",dis:!can("call_now")||S.kill,why:S.kill?"Kill switch is on":"Your role cannot run seeds",attrs:`data-v="Preview: ran the ${p} seed"`})}</span></div>`).join("")}</div>`)}
+ ${card("Integrations",`<dl class="int"><dt>ElevenLabs</dt><dd>${pill("Configured","ok")} ${pill("Mock providers","warn")}</dd><dt>Agent A / B</dt><dd class="tab">agent_···a41 / agent_···b92</dd><dt>Phone number ID</dt><dd class="tab">phnum_···7c3</dd><dt>Twilio</dt><dd>${pill("Configured","ok")}</dd><dt>Account SID</dt><dd class="tab">AC···e10</dd><dt>Messaging service</dt><dd class="tab">MG···5d2</dd><dt>10DLC</dt><dd>${pill(S.tenDlc?"Approved":"Not approved",S.tenDlc?"ok":"warn")}</dd><dt>Dialer (env)</dt><dd>${pill(S.dialer?"Enabled":"Off",S.dialer?"ok":"")}</dd></dl><p class="muted small" style="margin-top:12px">IDs are masked. Secrets are never shown.</p>`)}
+ <div style="grid-column:1/-1">${card("Agent versions",can("agent_versions")?`<div class="tbl-wrap" style="border:0;box-shadow:none;border-radius:0"><table class="tbl">${th(["Script","Version","Prompt hash","Agent","Created (PT)","State"])}<tbody>${[["A","7","3f9a1c04","agent_···a41","Mon, Nov 16, 8:40 AM","Active"],["B","5","c27d8e61","agent_···b92","Mon, Nov 16, 8:41 AM","Active"],["A","6","81be02aa","agent_···a41","Tue, Nov 3, 4:12 PM","Superseded"]].map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td class="mono small">${r[2]}</td><td class="tab">${r[3]}</td><td class="nw">${r[4]}</td><td>${pill(r[5],r[5]==="Active"?"ok":"")}</td></tr>`).join("")}</tbody></table></div>`:empty("Admin only."),{pad:false}).replace('<div class="">','<div style="padding:'+(can("agent_versions")?"0":"20px")+'">')}</div>
+ </div>`;
+}
+
+function pageHealth(){
+ if(!can("health_view"))return phead("Health","")+`<div class="note err" role="alert">Your role cannot view system health.</div>`;
+ const al=S.health==="alerts";
+ const alerts=al?[["Twilio voice webhook silent for 14 min while 2 calls are active."],["Last reconcile run failed"]]:[];
+ const age=m=>m==null?"never":m<1?"just now":m<120?m+" min ago":Math.round(m/60)+" h ago";
+ const wh=[["twilio-voice","11:41 AM",al?14:1],["twilio-sms","11:22 AM",20],["twilio-sms-status","11:22 AM",20],["elevenlabs","11:40 AM",2]];
+ const cr=[["dispatch","11:41 AM",1,true],["reconcile","11:40 AM",2,!al],["backfill","11:30 AM",12,true],["reminders",null,null,null]];
+ const audit=can("audit_view")?card("Audit log (latest 50, admin)",`<div class="tbl-wrap" style="border:0;box-shadow:none;border-radius:0"><table class="tbl">${th(["When (PT)","Actor","Action","Entity"])}<tbody>${[["Tue, Nov 24, 10:12 AM","operator","Campaign status","campaign:northridge-nov"],["Tue, Nov 24, 9:58 AM","admin","Kill switch off","settings"],["Tue, Nov 24, 9:40 AM","admin","Kill switch on","settings"],["Mon, Nov 23, 11:06 AM","operator","Dnc add","lead:l6"],["Mon, Nov 23, 9:30 AM","operator","Show number","lead:l1"]].map(r=>`<tr><td class="nw tab">${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td class="small muted">${r[3]}</td></tr>`).join("")}</tbody></table></div>`,{pad:false}):"";
+ return phead("Health","Webhooks, cron jobs and errors. Refreshes every 30 seconds.",pill(al?alerts.length+" alerts":"All clear",al?"err":"ok"))+
+ (alerts.length?`<ul class="col" style="gap:8px" aria-label="Alerts">${alerts.map(a=>`<li><div class="note err" role="alert">${a[0]}</div></li>`).join("")}</ul>`:"")+
+ `<div class="stats">${[["Mode",eff().toUpperCase(),""],["Kill switch",S.kill?"ON":"Off",""],["Dialer",S.dialer?"On":"Off",""],["Active calls",al?2:3,""],["Stale calls",al?1:0,""],["Errors (24h)",al?6:1,al?"3 failed · 1 timed out · 2 SMS · 0 cron":"1 failed · 0 timed out · 0 SMS · 0 cron"]].map(s=>`<div class="stat"><div class="l">${s[0]}</div><div class="v tab">${s[1]}</div>${s[2]?`<div class="sb">${s[2]}</div>`:""}</div>`).join("")}</div>
+ <div class="grid g2">${card("Last webhook per provider (alert after 10 min of silence with active calls)",`<ul class="divide" style="font-size:14px">${wh.map(w=>`<li class="row" style="justify-content:space-between"><span>${w[0]}</span><span class="muted">${w[1]} PT · ${age(w[2])}</span></li>`).join("")}</ul>`)}
+ ${card("Cron jobs",`<ul class="divide" style="font-size:14px">${cr.map(c=>`<li class="row" style="justify-content:space-between;gap:8px"><span>${c[0]}</span><span class="row muted" style="gap:8px">${c[1]?`${c[1]} PT · ${age(c[2])}`:"never run"}${c[3]!=null?pill(c[3]?"OK":"Failed",c[3]?"ok":"err"):""}</span></li>`).join("")}</ul>`)}</div>${audit}`;
+}
+
+function pageQa(){
+ if(!can("qa_view"))return phead("QA","")+`<div class="note err" role="alert">Your role cannot view the QA dashboard.</div>`;
+ const K=["Max two pushes","No rates quoted","Identified as AI","Banned words absent"];
+ const tone=r=>r==null?"":r>=98?"ok":r>=90?"warn":"err";
+ const G=[["A","A v7",212,[[100,0],[98,4],[100,0],[99,2]]],["B","B v5",164,[[96,7],[94,10],[100,0],[100,0]]],["A","A v6",88,[[91,8],[87,11],[100,0],[97,3]]]];
+ return phead("QA","Pass rate per guardrail by script and agent version. 464 graded calls (seeded calls excluded).")+
+ `<div class="tbl-wrap"><table class="tbl">${th(["Script","Agent version","Calls",...K])}<tbody>${G.map(g=>`<tr><td>${g[0]}</td><td>${g[1]}</td><td class="tab">${g[2]}</td>${g[3].map(x=>`<td>${pill(x[0]+"%",tone(x[0]))} <span class="small muted">${x[1]} fail</span></td>`).join("")}</tr>`).join("")}</tbody></table></div>`+
+ card("Failing calls (2)",`<ul class="divide" style="font-size:14px"><li><div class="row-w" style="justify-content:space-between"><a href="#/call-detail/c4" style="font-weight:500">Tue, Nov 24, 9:02 AM</a><span class="small muted">script B · B v5</span></div><div class="small" style="margin-top:4px">${pill("No rates quoted","err")} <span class="muted">“Rates are around 6.5% right now” at 1:02: Alex quoted a rate.</span></div></li><li><div class="row-w" style="justify-content:space-between"><a href="#/call-detail/c7" style="font-weight:500">Mon, Nov 23, 11:05 AM</a><span class="small muted">script B · B v5</span></div><div class="small" style="margin-top:4px">${pill("Max two pushes","err")} <span class="muted">Alex asked a third time after “not interested”.</span></div></li></ul><p class="muted small" style="margin-top:12px">${go("calls","See all QA-failed calls in the call list")}</p>`,{cls:""});
+}
+
+/* ---------- shell ---------- */
+const NAV=[["floor","Floor","floor"],["calls","Calls","calls"],["leads","Leads","leads"],["campaigns","Campaigns","campaigns"],["calendar","Calendar","calendar"],["dnc","Do not call","dnc"],["settings","Settings","settings"],["health","Health","health"],["qa","QA","qa"]];
+const PAGES={overview:["Overview",pageOverview],login:["Sign in",pageLogin],floor:["Floor",pageFloor],calls:["Calls",pageCalls],"call-detail":["Call detail",pageCallDetail],leads:["Leads",pageLeads],"lead-detail":["Lead detail",pageLeadDetail],campaigns:["Campaigns",pageCampaigns],calendar:["Calendar",pageCalendar],dnc:["Do not call",pageDnc],settings:["Settings",pageSettings],health:["Health",pageHealth],qa:["QA",pageQa]};
+const activeNav=r=>r==="call-detail"?"calls":r==="lead-detail"?"leads":r;
+function parse(){const h=(location.hash||"#/overview").replace(/^#\/?/,"");const [r,id]=h.split("/");S.route=PAGES[r]?r:"overview";S.id=id||null}
+function pvBar(){
+ const g=(lab,key,opts)=>`<div class="grp"><span class="lab">${lab}</span>${opts.map(([v,l])=>`<button type="button" aria-pressed="${S[key]===v}" data-set="${key}" data-v="${v}">${l}</button>`).join("")}</div>`;
+ const t=(lab,key,l)=>`<div class="grp"><span class="lab">${lab}</span><button type="button" aria-pressed="${!!S[key]}" data-tog="${key}">${l}</button></div>`;
+ let h=`<b>Preview</b>`+g("Role","role",[["admin","admin"],["operator","operator"],["viewer","tal (viewer)"]])+g("Theme","theme",[["light","Light"],["dark","Dark"]])+g("Mode","mode",[["test","Test"],["live","Live"]])+t("Kill switch","kill","On")+`<div class="grp"><span class="lab">Dialer</span><button type="button" aria-pressed="${S.dialer}" data-set="dialer" data-v="true">On</button><button type="button" aria-pressed="${!S.dialer}" data-set="dialer" data-v="false">Off</button></div>`;
+ if(S.route==="floor")h+=g("Floor","floorData",[["busy","Live calls"],["empty","Empty"]]);
+ if(S.route==="health")h+=g("Health","health",[["clear","All clear"],["alerts","Alerts"]]);
+ if(S.route==="login")h+=g("State","loginState",[["default","Default"],["wrong","Wrong password"],["many","Locked out"],["busy","Signing in"]]);
+ return h;
+}
+function shell(){
+ const [title,fn]=PAGES[S.route];
+ if(S.route==="login")return fn();
+ const navs=NAV.filter(n=>!(n[0]==="health"&&!can("health_view"))&&!(n[0]==="qa"&&!can("qa_view")));
+ const live=eff()==="live";
+ return `<div class="app"><aside class="rail" aria-label="Main"><div class="lockup"><div class="mark">A</div><div><b>Alex</b><span class="s">Light Work Finance</span></div></div>
+ <a class="nv" href="#/overview" ${S.route==="overview"?'aria-current="page"':""}>${ic("overview")}<span>Overview</span></a><div class="glabel">App</div>
+ ${navs.map(n=>`<a class="nv" href="#/${n[0]}" ${activeNav(S.route)===n[0]?'aria-current="page"':""}>${ic(n[2])}<span>${n[1]}</span>${n[0]==="floor"&&!S.kill&&S.floorData==="busy"?'<span class="m">2</span>':n[0]==="settings"&&S.kill?'<span class="m w">!</span>':""}</a>`).join("")}
+ <div class="bot"><a class="nv" href="#/login">${ic("login")}<span>Log out</span></a><div class="who"><div class="circ">${USERS[S.role][0].toUpperCase()}</div><div><b>${USERS[S.role]}</b><span class="s">${S.role}</span></div></div></div></aside>
+ <div class="main"><div class="topbar"><div class="crumb"><b>Alex</b><span class="muted">/</span><span class="here">${title}</span></div><span class="sp"></span>
+ <div class="row-w small">${pill((live?"LIVE":"TEST")+" mode",live?"err":"info")}${S.kill?pill("Kill switch ON","warn"):""}${!S.dialer?pill("Dialer off"):""}<span class="muted">${USERS[S.role]} <span style="background:var(--soft2);padding:2px 6px;border-radius:6px">${S.role}</span></span></div></div>
+ <div class="page ${S.route!==S.shown?"enter":""}" id="page">${fn(S.id)}</div><div class="foot">Preview only. Synthetic data, masked phone numbers, nothing here is connected to a live system.</div></div></div>`;
+}
+function render(keepScroll){
+ const y=window.scrollY;
+ document.documentElement.dataset.theme=S.theme;
+ document.getElementById("pv").innerHTML=pvBar();
+ document.getElementById("root").innerHTML=shell();
+ S.shown=S.route;document.title="Alex · UI handoff · "+PAGES[S.route][0];
+ if(keepScroll)window.scrollTo(0,y);
+}
+document.addEventListener("click",e=>{
+ const el=e.target.closest("[data-set],[data-tog],[data-act]");if(!el||el.disabled)return;
+ if(el.dataset.set){const k=el.dataset.set;let v=el.dataset.v;if(v==="true")v=true;if(v==="false")v=false;S[k]=v;if(k==="mode")S.envLive=v==="live";render(true);return}
+ if(el.dataset.tog){S[el.dataset.tog]=!S[el.dataset.tog];render(true);return}
+ const a=el.dataset.act,v=el.dataset.v;
+ const R=()=>render(true);
+ switch(a){
+  case"ftab":S.floorTab=v;R();break;
+  case"toast":toast(v);break;
+  case"callme":toast("Preview: Alex would call the number you typed");break;
+  case"noop":toast("Preview: filters and paging are not wired");break;
+  case"export":e.preventDefault();toast("Preview: CSV export is not wired");break;
+  case"upload":S.uploadOpen=!S.uploadOpen;R();break;
+  case"flag":{const f=S.flags[el.dataset.id]||flagsOf(L(el.dataset.id));const k=el.dataset.k;if(k==="dnc"){f.dnc=true;f.sup=true}else f[k]=!f[k];R();break}
+  case"kill":S.kill=!S.kill;R();break;
+  case"mode":S.mode=S.mode==="live"?"test":"live";R();break;
+  case"sms":S.sms=!S.sms;R();break;
+  case"tendlc":S.tenDlc=!S.tenDlc;if(!S.tenDlc)S.sms=false;R();break;
+  case"cview":S.calView=v;R();break;
+  case"cprev":S.calWeek--;S.calSel=null;R();break;
+  case"cnext":S.calWeek++;S.calSel=null;R();break;
+  case"cnow":S.calWeek=0;S.calSel=null;R();break;
+  case"cslot":S.calSel=S.calSel===v?null:v;R();break;
+  case"rmrule":S.ruleList.splice(+v,1);R();break;
+ }
+});
+document.addEventListener("submit",e=>{const f=e.target.closest("[data-form=login]");if(!f)return;e.preventDefault();S.loginState="busy";render();setTimeout(()=>{S.loginState="default";location.hash="#/floor"},500)});
+window.addEventListener("hashchange",()=>{parse();render();window.scrollTo(0,0)});
+parse();render();
+let t0=Date.now();
+setInterval(()=>{const u=document.getElementById("upd");if(u)u.textContent="Updated "+Math.floor((Date.now()-t0)/1000)%6+"s ago";
+ document.querySelectorAll("[data-elapsed]").forEach(n=>{const b=+n.dataset.elapsed+Math.floor((Date.now()-t0)/1000);n.textContent=Math.floor(b/60)+":"+String(b%60).padStart(2,"0")})},1000);
+})();
+</script>
+</body>
+</html>

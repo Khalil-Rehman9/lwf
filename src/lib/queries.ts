@@ -1,0 +1,280 @@
+/** Read models for the UI. Everything here is masked: no full phone numbers leave this module (use showNumber for that). */
+import { and, asc, count, desc, eq, gte, inArray, lt, lte, or, sql as dsql, type SQL } from "drizzle-orm";
+import Papa from "papaparse";
+import { db, schema } from "@/db";
+import type { Session } from "./auth";
+import { guard } from "./actions-core";
+import { maskPhone } from "./mask";
+import { maskPhonesInText, maskDeep } from "./util";
+import { getSettings, envFlags, effectiveMode } from "./settings";
+import { activeLines, minutesUsedThisMonth, isStale, ACTIVE_STATUSES } from "./calls";
+import { generateSlots } from "./availability";
+import { ptParts, ptToUtc, fmtPT } from "./time";
+import { smsReadiness } from "./sms";
+import { qaFailed, QA_KEYS, type QaChecks } from "./qa";
+
+const REAL_LEAD = dsql`(${schema.lead.sourceFile} is null or ${schema.lead.sourceFile} not in ('call_me','seed'))`;
+const dayStartUtc = (now: Date) => ptToUtc(ptParts(now).date, "00:00");
+export const PROGRESS_STEPS = ["Opener", "Permission to text", "Number captured", "Text sent", "Booked with Tal"] as const;
+
+export async function floorSnapshot(s: Session, now = new Date()) {
+  guard(s, "view");
+  const settings = await getSettings(); const env = envFlags();
+  const today = dayStartUtc(now);
+  const lines = await activeLines(now, settings);
+  const [t] = await db.select({
+    calls: count(), booked: dsql<number>`count(*) filter (where ${schema.call.outcome} = 'booked')::int`,
+  }).from(schema.call).where(and(eq(schema.call.isSeeded, false), gte(schema.call.createdAt, today)));
+  const live = await db.select({ c: schema.call, l: schema.lead, cmp: schema.campaign.name }).from(schema.call)
+    .innerJoin(schema.lead, eq(schema.lead.id, schema.call.leadId)).leftJoin(schema.campaign, eq(schema.campaign.id, schema.call.campaignId))
+    .where(and(eq(schema.call.isSeeded, false), inArray(schema.call.status, ACTIVE_STATUSES))).orderBy(desc(schema.call.createdAt)).limit(50);
+  const tools = live.length ? await db.select().from(schema.toolCall).where(inArray(schema.toolCall.callId, live.map((x) => x.c.id))) : [];
+  const liveCards = live.map(({ c, l, cmp }) => {
+    const names = new Set(tools.filter((x) => x.callId === c.id && (x.result as { ok?: boolean } | null)?.ok === true).map((x) => x.name)); // only tools that succeeded advance the progress bar
+    const elapsed = c.status === "in_progress" ? Math.max(0, Math.round((now.getTime() - (c.answeredAt ?? c.startedAt ?? c.createdAt).getTime()) / 1000)) : 0;
+    const step = names.has("book_appointment") ? 4 : names.has("send_sms_summary") ? 3 : names.has("capture_mobile_number") ? 2 : c.status === "in_progress" && elapsed > 15 ? 1 : 0;
+    const tr = Array.isArray(c.transcript) ? (c.transcript as { role: string; message: string }[]) : [];
+    const lastAgent = [...tr].reverse().find((x) => x.role === "agent")?.message ?? null;
+    return {
+      id: c.id, leadName: l.ownerNames, city: l.city, status: c.status, stale: isStale(c, settings, now), elapsedSec: elapsed, variant: c.variant, source: c.source, campaign: cmp,
+      progressStep: step, progressSteps: PROGRESS_STEPS, lastAgentLine: lastAgent ? maskPhonesInText(lastAgent) : null, dialed: maskPhone(c.dialedNumber), testPhone: c.mode === "test", href: `/calls/${c.id}`,
+    };
+  });
+  const groups = new Map<string, number>(); for (const c of liveCards) if (!c.stale) groups.set(c.campaign ?? c.source, (groups.get(c.campaign ?? c.source) ?? 0) + 1);
+  const bookedToday = await db.select({ b: schema.booking, l: schema.lead }).from(schema.booking).leftJoin(schema.lead, eq(schema.lead.id, schema.booking.leadId))
+    .where(and(gte(schema.booking.createdAt, today), inArray(schema.booking.status, ["booked", "confirmed", "moved"]))).orderBy(asc(schema.booking.startAt));
+  const callbacks = await db.select().from(schema.lead).where(and(eq(schema.lead.status, "callback"), REAL_LEAD)).orderBy(asc(schema.lead.nextCallAt)).limit(50);
+  const [toMake] = await db.select({ n: count() }).from(schema.campaignLead).innerJoin(schema.campaign, eq(schema.campaign.id, schema.campaignLead.campaignId)).where(and(eq(schema.campaign.status, "running"), eq(schema.campaignLead.state, "pending")));
+  return {
+    header: { activeLines: lines, callsToday: t.calls, bookedToday: t.booked, groups: [...groups].map(([name, n]) => ({ name, n })) },
+    mode: effectiveMode(settings), killSwitch: settings.killSwitch, dialerEnabled: env.dialerEnabled, minutes: { used: await minutesUsedThisMonth(now), cap: settings.minutesCapMonth },
+    liveCalls: liveCards,
+    bookedToday: bookedToday.map(({ b, l }) => ({ id: b.id, startAtPT: fmtPT(b.startAt), startAt: b.startAt.toISOString(), leadName: l?.ownerNames ?? null, city: l?.city ?? null, status: b.status })),
+    callbacks: callbacks.map((l) => ({ leadId: l.id, name: l.ownerNames, city: l.city, nextCallAt: l.nextCallAt?.toISOString() ?? null, nextCallAtPT: l.nextCallAt ? fmtPT(l.nextCallAt) : null })),
+    callsToMake: toMake.n, generatedAt: now.toISOString(),
+  };
+}
+
+// ---------- calls ----------
+export type CallFilters = { outcome?: string; variant?: "A" | "B"; source?: string; mode?: "test" | "live"; from?: Date; to?: Date; seeded?: boolean; qaFail?: boolean; page?: number; pageSize?: number };
+const QA_FAIL = dsql`exists (select 1 from jsonb_each(${schema.call.qaChecks}) e where (e.value->>'pass')::boolean = false)`;
+function callWhere(f: CallFilters): SQL | undefined {
+  return and(
+    f.seeded ? undefined : eq(schema.call.isSeeded, false),
+    f.outcome ? eq(schema.call.outcome, f.outcome as never) : undefined, f.variant ? eq(schema.call.variant, f.variant) : undefined,
+    f.source ? eq(schema.call.source, f.source as never) : undefined, f.mode ? eq(schema.call.mode, f.mode) : undefined,
+    f.from ? gte(schema.call.createdAt, f.from) : undefined, f.to ? lte(schema.call.createdAt, f.to) : undefined, f.qaFail ? QA_FAIL : undefined,
+  );
+}
+const callRow = ({ c, l }: { c: typeof schema.call.$inferSelect; l: typeof schema.lead.$inferSelect }) => ({
+  id: c.id, when: c.createdAt.toISOString(), whenPT: fmtPT(c.createdAt), homeowner: l.ownerNames, seeded: c.isSeeded, dialed: c.mode === "test" ? `${maskPhone(c.dialedNumber)} (test phone)` : maskPhone(c.dialedNumber),
+  variant: c.variant, lengthSec: c.durationSec, outcome: c.outcome, status: c.status, source: c.source, mode: c.mode, qaFail: qaFailed(c.qaChecks as QaChecks | null), hasRecording: !!c.recordingUrl,
+});
+export async function listCalls(s: Session, f: CallFilters = {}) {
+  guard(s, "view");
+  const size = Math.min(f.pageSize ?? 50, 200); const page = Math.max(1, f.page ?? 1);
+  const rows = await db.select({ c: schema.call, l: schema.lead }).from(schema.call).innerJoin(schema.lead, eq(schema.lead.id, schema.call.leadId)).where(callWhere(f)).orderBy(desc(schema.call.createdAt)).limit(size).offset((page - 1) * size);
+  const [tot] = await db.select({ n: count() }).from(schema.call).where(callWhere(f));
+  return { rows: rows.map(callRow), total: tot.n, page, pageSize: size };
+}
+const csvSafe = (v: unknown) => { const t = v == null ? "" : String(v); return /^[=+\-@\t\r]/.test(t) ? `'${t}` : t; };
+export async function callsCsv(s: Session, f: CallFilters = {}): Promise<string> {
+  guard(s, "view");
+  const rows = await db.select({ c: schema.call, l: schema.lead }).from(schema.call).innerJoin(schema.lead, eq(schema.lead.id, schema.call.leadId)).where(callWhere(f)).orderBy(desc(schema.call.createdAt)).limit(20000);
+  return Papa.unparse({ fields: ["when_pt", "homeowner", "seeded", "dialed_masked", "variant", "length_sec", "outcome", "source", "mode", "qa_fail"], data: rows.map((r) => { const x = callRow(r); return [x.whenPT, x.homeowner, x.seeded, x.dialed, x.variant, x.lengthSec, x.outcome, x.source, x.mode, x.qaFail].map(csvSafe); }) });
+}
+
+export async function getCallDetail(s: Session, id: string) {
+  guard(s, "view");
+  const [r] = await db.select({ c: schema.call, l: schema.lead }).from(schema.call).innerJoin(schema.lead, eq(schema.lead.id, schema.call.leadId)).where(eq(schema.call.id, id));
+  if (!r) return null;
+  const { c, l } = r;
+  const [tools, texts, books, ver] = await Promise.all([
+    db.select().from(schema.toolCall).where(eq(schema.toolCall.callId, id)).orderBy(asc(schema.toolCall.at)),
+    db.select().from(schema.sms).where(eq(schema.sms.callId, id)).orderBy(asc(schema.sms.createdAt)),
+    db.select().from(schema.booking).where(eq(schema.booking.callId, id)),
+    c.agentVersionId ? db.select().from(schema.agentVersion).where(eq(schema.agentVersion.id, c.agentVersionId)) : Promise.resolve([]),
+  ]);
+  const transcript = (Array.isArray(c.transcript) ? (c.transcript as { role: string; message: string; timeInCallSecs?: number }[]) : []).map((t) => ({ ...t, message: maskPhonesInText(t.message) }));
+  return {
+    ...callRow(r), meta: { startedAt: c.startedAt?.toISOString() ?? null, answeredAt: c.answeredAt?.toISOString() ?? null, endedAt: c.endedAt?.toISOString() ?? null, outcomeSource: c.outcomeSource, endedBy: c.endedBy, agentVersion: ver[0] ? `${ver[0].variant} ${ver[0].version}` : null, promptHash: ver[0]?.promptHash ?? null },
+    recordingUrl: c.recordingUrl,
+    lead: { id: l.id, name: l.ownerNames, address: l.address, city: l.city, zip: l.zip, avm: l.avm, equity: l.equity, ltv: l.ltv, firstRate: l.firstRate, lender: l.lender, phone: maskPhone(l.phoneE164) },
+    dialedLabel: c.mode === "test" ? "test phone" : "lead phone", transcript, analysis: maskDeep(c.analysis ?? null), qaChecks: maskDeep(c.qaChecks ?? null),
+    toolCalls: tools.map((t) => ({ id: t.id, name: t.name, args: t.args, result: t.result, at: t.at.toISOString() })),
+    texts: texts.map((x) => ({ id: x.id, body: x.body, to: maskPhone(x.to), status: x.status, direction: x.direction, at: x.createdAt.toISOString() })),
+    bookings: books.map((b) => ({ id: b.id, startAt: b.startAt.toISOString(), startAtPT: fmtPT(b.startAt), status: b.status })),
+  };
+}
+
+// ---------- leads ----------
+export type LeadFilters = { zip?: string; city?: string; cellOnly?: boolean; status?: string; suppressed?: boolean; consent?: boolean; approved?: boolean; dnc?: boolean; search?: string; page?: number; pageSize?: number };
+// Qualified by hand: drizzle renders a column unqualified in a single-table query, which would resolve to dnc.phone_e164 inside the subquery.
+const DNC_EXISTS = dsql`exists (select 1 from dnc d where d.phone_e164 = "lead"."phone_e164")`;
+function leadWhere(f: LeadFilters): SQL | undefined {
+  const q = f.search?.trim(); const digits = q?.replace(/\D/g, "");
+  return and(
+    REAL_LEAD, f.zip ? eq(schema.lead.zip, f.zip) : undefined, f.city ? dsql`lower(${schema.lead.city}) = ${f.city.toLowerCase()}` : undefined,
+    f.cellOnly ? eq(schema.lead.phoneType, "cell") : undefined, f.status ? eq(schema.lead.status, f.status as never) : undefined,
+    f.suppressed !== undefined ? eq(schema.lead.suppressed, f.suppressed) : undefined, f.consent !== undefined ? eq(schema.lead.consent, f.consent) : undefined,
+    f.approved !== undefined ? eq(schema.lead.approved, f.approved) : undefined, f.dnc === undefined ? undefined : f.dnc ? DNC_EXISTS : dsql`not ${DNC_EXISTS}`,
+    q ? or(dsql`${schema.lead.ownerNames} ilike ${"%" + q.replace(/[%_]/g, "") + "%"}`, dsql`${schema.lead.address} ilike ${"%" + q.replace(/[%_]/g, "") + "%"}`, digits && digits.length >= 4 ? dsql`${schema.lead.phoneE164} like ${"%" + digits}` : undefined) : undefined,
+  );
+}
+export async function listLeads(s: Session, f: LeadFilters = {}) {
+  guard(s, "view");
+  const size = Math.min(f.pageSize ?? 50, 200); const page = Math.max(1, f.page ?? 1);
+  const rows = await db.select({ l: schema.lead, dnc: DNC_EXISTS.mapWith(Boolean) }).from(schema.lead).where(leadWhere(f)).orderBy(asc(schema.lead.createdAt), asc(schema.lead.id)).limit(size).offset((page - 1) * size);
+  const [tot] = await db.select({ n: count() }).from(schema.lead).where(leadWhere(f));
+  return {
+    total: tot.n, page, pageSize: size,
+    rows: rows.map(({ l, dnc }) => ({ id: l.id, ownerNames: l.ownerNames, address: l.address, city: l.city, zip: l.zip, phone: maskPhone(l.phoneE164), phoneType: l.phoneType, avm: l.avm, equity: l.equity, ltv: l.ltv, status: l.status, attempts: l.attempts, suppressed: l.suppressed, consent: l.consent, approved: l.approved, dnc, warnings: l.dataWarnings })),
+  };
+}
+export async function getLeadDetail(s: Session, id: string) {
+  guard(s, "view");
+  const [l] = await db.select().from(schema.lead).where(eq(schema.lead.id, id));
+  if (!l) return null;
+  const [calls, texts, books] = await Promise.all([
+    db.select().from(schema.call).where(eq(schema.call.leadId, id)).orderBy(desc(schema.call.createdAt)).limit(50),
+    db.select().from(schema.sms).where(eq(schema.sms.leadId, id)).orderBy(desc(schema.sms.createdAt)).limit(50),
+    db.select().from(schema.booking).where(eq(schema.booking.leadId, id)).orderBy(desc(schema.booking.startAt)),
+  ]);
+  const { phoneE164, altPhones, mobileCaptured, ...rest } = l; void phoneE164; void altPhones; void mobileCaptured;
+  return {
+    ...rest, phone: maskPhone(l.phoneE164), mobileCaptured: l.mobileCaptured ? maskPhone(l.mobileCaptured) : null, altPhones: l.altPhones.map(maskPhone),
+    calls: calls.map((c) => ({ id: c.id, whenPT: fmtPT(c.createdAt), outcome: c.outcome, variant: c.variant, status: c.status, source: c.source })),
+    texts: texts.map((x) => ({ id: x.id, body: x.body, to: maskPhone(x.to), status: x.status, direction: x.direction })),
+    bookings: books.map((b) => ({ id: b.id, startAtPT: fmtPT(b.startAt), status: b.status, notes: b.notes })),
+  };
+}
+export async function listDnc(s: Session) {
+  guard(s, "view");
+  const rows = await db.select({ d: schema.dnc, l: schema.lead.ownerNames }).from(schema.dnc).leftJoin(schema.lead, eq(schema.lead.id, schema.dnc.leadId)).orderBy(desc(schema.dnc.createdAt)).limit(500);
+  return rows.map(({ d, l }) => ({ id: d.id, phone: maskPhone(d.phoneE164), lead: l, reason: d.reason, at: d.createdAt.toISOString(), callId: d.callId, callHref: d.callId ? `/calls/${d.callId}` : null }));
+}
+
+// ---------- calendar ----------
+export async function calendarData(s: Session, from: Date, days = 7, now = new Date()) {
+  guard(s, "view");
+  const slots = await generateSlots({ from, days });
+  const ids = slots.map((x) => x.bookingId).filter((x): x is string => !!x);
+  const bks = ids.length ? await db.select({ b: schema.booking, l: schema.lead }).from(schema.booking).leftJoin(schema.lead, eq(schema.lead.id, schema.booking.leadId)).where(inArray(schema.booking.id, ids)) : [];
+  const by = new Map(bks.map((x) => [x.b.id, x]));
+  const start = ptToUtc(ptParts(from).date, "00:00");
+  const noGrid = await db.select({ b: schema.booking, l: schema.lead }).from(schema.booking).leftJoin(schema.lead, eq(schema.lead.id, schema.booking.leadId)).where(and(gte(schema.booking.startAt, start), lt(schema.booking.startAt, new Date(start.getTime() + days * 86400_000)), inArray(schema.booking.status, ["cancelled", "no_show", "done"])));
+  return {
+    slots: slots.map((x) => { const b = x.bookingId ? by.get(x.bookingId) : undefined; return { startAt: x.startAt.toISOString(), startAtPT: fmtPT(x.startAt), status: x.status, past: x.startAt <= now, blockedBy: x.blockedBy ?? null, booking: b ? { id: b.b.id, status: b.b.status, notes: b.b.notes, leadId: b.b.leadId, leadName: b.l?.ownerNames ?? null, phone: b.l ? maskPhone(b.l.phoneE164) : null, createdBy: b.b.createdBy } : null }; }),
+    closed: noGrid.map(({ b, l }) => ({ id: b.id, startAtPT: fmtPT(b.startAt), status: b.status, leadName: l?.ownerNames ?? null })),
+  };
+}
+
+// ---------- settings view ----------
+const maskId = (v: string | undefined) => (v ? `${v.slice(0, 4)}…${v.slice(-3)}` : null);
+export async function settingsView(s: Session) {
+  guard(s, "view");
+  const settings = await getSettings(); const env = envFlags();
+  const versions = await db.select().from(schema.agentVersion).orderBy(asc(schema.agentVersion.variant), desc(schema.agentVersion.createdAt));
+  return {
+    settings: { ...settings, testNumbers: can(s) ? settings.testNumbers.map(maskPhone) : [], callbackNumber: maskPhone(settings.callbackNumber) },
+    effectiveMode: effectiveMode(settings), env: { outboundLive: env.outboundLive, dialerEnabled: env.dialerEnabled, mock: env.mock },
+    sms: await smsReadiness(),
+    integrations: {
+      elevenlabs: { configured: !!process.env.ELEVENLABS_API_KEY || env.mock, agentA: maskId(process.env.ELEVENLABS_AGENT_ID_A), agentB: maskId(process.env.ELEVENLABS_AGENT_ID_B), phoneNumberId: maskId(process.env.ELEVENLABS_PHONE_NUMBER_ID) },
+      twilio: { configured: (!!process.env.TWILIO_ACCOUNT_SID && !!process.env.TWILIO_AUTH_TOKEN) || env.mock, accountSid: maskId(process.env.TWILIO_ACCOUNT_SID), messagingService: maskId(process.env.TWILIO_MESSAGING_SERVICE_SID), tenDlcApproved: settings.smsReadiness?.tenDlcApproved === true },
+    },
+    agentVersions: s.role === "admin" ? versions.map((v) => ({ id: v.id, variant: v.variant, version: v.version, promptHash: v.promptHash.slice(0, 12), active: v.active, at: v.createdAt.toISOString(), elevenAgentId: maskId(v.elevenAgentId ?? undefined) })) : [],
+  };
+}
+const can = (s: Session) => s.role === "admin" || s.role === "operator";
+
+// ---------- health (spec 9, phase 2) ----------
+const WEBHOOK_PROVIDERS = ["twilio-voice", "twilio-sms", "twilio-sms-status", "elevenlabs"] as const;
+export const CRON_NAMES = ["dispatch", "reconcile", "backfill", "reminders"] as const;
+export const WEBHOOK_SILENCE_MIN = 10;
+
+/** Last webhook per provider, stale call count, 24h errors, last cron runs, and alerts. Admin and operator. No phone numbers in the output. */
+export async function healthView(s: Session, now = new Date()) {
+  guard(s, "health_view");
+  const settings = await getSettings(); const env = envFlags();
+  const lastHooks = await db.select({ provider: schema.webhookEvent.provider, at: dsql<string>`to_char(max(${schema.webhookEvent.receivedAt}) at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')` }).from(schema.webhookEvent).groupBy(schema.webhookEvent.provider);
+  const hookAt = new Map(lastHooks.map((h) => [h.provider, new Date(h.at)]));
+  const webhooks = WEBHOOK_PROVIDERS.map((p) => { const at = hookAt.get(p) ?? null; return { provider: p, lastAt: at?.toISOString() ?? null, lastAtPT: at ? fmtPT(at) : null, ageMin: at ? Math.floor((now.getTime() - at.getTime()) / 60_000) : null }; });
+
+  const open = await db.select().from(schema.call).where(and(eq(schema.call.isSeeded, false), inArray(schema.call.status, ACTIVE_STATUSES)));
+  const staleCalls = open.filter((c) => isStale(c, settings, now)).length; const activeCalls = open.length - staleCalls;
+  const since = new Date(now.getTime() - 24 * 3600_000);
+  const [callErr] = await db.select({ failed: dsql<number>`count(*) filter (where ${schema.call.outcome} = 'failed')::int`, timedOut: dsql<number>`count(*) filter (where ${schema.call.outcome} = 'timed_out')::int` }).from(schema.call).where(and(eq(schema.call.isSeeded, false), gte(schema.call.createdAt, since)));
+  const [smsErr] = await db.select({ n: count() }).from(schema.sms).where(and(inArray(schema.sms.status, ["failed", "undelivered"]), gte(schema.sms.createdAt, since)));
+  const [cronErr] = await db.select({ n: count() }).from(schema.cronRun).where(and(eq(schema.cronRun.ok, false), gte(schema.cronRun.startedAt, since)));
+
+  const runs = await db.selectDistinctOn([schema.cronRun.name], { name: schema.cronRun.name, startedAt: schema.cronRun.startedAt, finishedAt: schema.cronRun.finishedAt, ok: schema.cronRun.ok, counts: schema.cronRun.counts, error: schema.cronRun.error })
+    .from(schema.cronRun).orderBy(schema.cronRun.name, desc(schema.cronRun.startedAt));
+  const runBy = new Map(runs.map((r) => [r.name, r]));
+  const cron = CRON_NAMES.map((n) => { const r = runBy.get(n); return { name: n, lastStartedAt: r?.startedAt.toISOString() ?? null, lastStartedAtPT: r ? fmtPT(r.startedAt) : null, ageMin: r ? Math.floor((now.getTime() - r.startedAt.getTime()) / 60_000) : null, ok: r?.ok ?? null, counts: r?.counts ?? null, error: r?.error ?? null }; });
+
+  const alerts: { code: string; message: string }[] = [];
+  const latestCallHook = [hookAt.get("twilio-voice"), hookAt.get("elevenlabs")].filter((d): d is Date => !!d).sort((a, b) => b.getTime() - a.getTime())[0];
+  const silentMin = latestCallHook ? Math.floor((now.getTime() - latestCallHook.getTime()) / 60_000) : null;
+  if (activeCalls > 0 && (silentMin == null || silentMin > WEBHOOK_SILENCE_MIN)) alerts.push({ code: "webhook_silent", message: `No Twilio or ElevenLabs webhook for ${silentMin == null ? "ever" : `${silentMin} min`} while ${activeCalls} call(s) are active` });
+  if (staleCalls > 0) alerts.push({ code: "stale_calls", message: `${staleCalls} stale call(s) waiting for the reconciler` });
+  const disp = cron.find((c) => c.name === "dispatch");
+  if (env.dialerEnabled && settings.killSwitch === false && disp && (disp.ageMin == null || disp.ageMin > 5)) alerts.push({ code: "dispatcher_not_running", message: "Dialer is on but the dispatcher has not run in the last 5 minutes" });
+  for (const c of cron) if (c.ok === false) alerts.push({ code: "cron_failed", message: `Last ${c.name} run failed` });
+
+  return {
+    generatedAt: now.toISOString(), mode: effectiveMode(settings), killSwitch: settings.killSwitch, dialerEnabled: env.dialerEnabled,
+    webhooks, silenceThresholdMin: WEBHOOK_SILENCE_MIN, calls: { active: activeCalls, stale: staleCalls },
+    errors24h: { callsFailed: callErr.failed, callsTimedOut: callErr.timedOut, smsFailed: smsErr.n, cronFailed: cronErr.n, total: callErr.failed + callErr.timedOut + smsErr.n + cronErr.n },
+    cron, alerts, ok: alerts.length === 0,
+  };
+}
+
+// ---------- QA dashboard (spec 11 phase 2) ----------
+const passCount = (key: string) => dsql<number>`count(*) filter (where (${schema.call.qaChecks}->${key}->>'pass')::boolean = true)::int`;
+/** Pass rate per guardrail by variant and agent version, plus the failing calls (evidence masked). Seeded calls excluded unless asked. */
+export async function qaDashboard(s: Session, f: { from?: Date; to?: Date; includeSeeded?: boolean; failureLimit?: number } = {}) {
+  guard(s, "qa_view");
+  const where = and(dsql`${schema.call.qaChecks} is not null`, f.includeSeeded ? undefined : eq(schema.call.isSeeded, false), f.from ? gte(schema.call.createdAt, f.from) : undefined, f.to ? lte(schema.call.createdAt, f.to) : undefined);
+  const rows = await db.select({
+    variant: schema.call.variant, version: schema.agentVersion.version, agentVersionId: schema.call.agentVersionId, total: dsql<number>`count(*)::int`,
+    max_two_pushes: passCount("max_two_pushes"), no_rates_quoted: passCount("no_rates_quoted"), identified_as_ai: passCount("identified_as_ai"), banned_words_absent: passCount("banned_words_absent"),
+  }).from(schema.call).leftJoin(schema.agentVersion, eq(schema.agentVersion.id, schema.call.agentVersionId)).where(where)
+    .groupBy(schema.call.variant, schema.agentVersion.version, schema.call.agentVersionId).orderBy(schema.call.variant, schema.agentVersion.version);
+  const groups = rows.map((r) => ({
+    variant: r.variant, agentVersion: r.version ?? "unknown", agentVersionId: r.agentVersionId, total: r.total,
+    guardrails: Object.fromEntries(QA_KEYS.map((k) => [k, { pass: r[k], fail: r.total - r[k], rate: r.total ? Math.round((r[k] / r.total) * 1000) / 10 : null }])) as Record<(typeof QA_KEYS)[number], { pass: number; fail: number; rate: number | null }>,
+  }));
+  const failing = await db.select({ c: schema.call, v: schema.agentVersion.version }).from(schema.call).leftJoin(schema.agentVersion, eq(schema.agentVersion.id, schema.call.agentVersionId))
+    .where(and(where, QA_FAIL)).orderBy(desc(schema.call.createdAt)).limit(Math.min(f.failureLimit ?? 50, 200));
+  const failures = failing.map(({ c, v }) => {
+    const q = c.qaChecks as QaChecks;
+    return { callId: c.id, href: `/calls/${c.id}`, whenPT: fmtPT(c.createdAt), variant: c.variant, agentVersion: v ?? "unknown", failed: QA_KEYS.filter((k) => q[k] && !q[k].pass).map((k) => ({ check: k, evidence: maskPhonesInText(q[k].evidence) })) };
+  });
+  return { groups, failures, totalGraded: groups.reduce((a, g) => a + g.total, 0) };
+}
+
+// ---------- audit log viewer (admin) ----------
+export async function auditLogView(s: Session, f: { limit?: number; action?: string } = {}) {
+  guard(s, "audit_view");
+  const rows = await db.select().from(schema.auditLog).where(f.action ? eq(schema.auditLog.action, f.action) : undefined).orderBy(desc(schema.auditLog.at)).limit(Math.min(f.limit ?? 100, 500));
+  return rows.map((r) => ({ id: r.id, actor: r.actor, action: r.action, entity: r.entity, before: maskDeep(r.before), after: maskDeep(r.after), atPT: fmtPT(r.at, "yyyy-MM-dd HH:mm:ss") }));
+}
+
+// ---------- read helpers so pages need no direct db access ----------
+export async function listAvailabilityRules(s: Session) {
+  guard(s, "view");
+  const rows = await db.select().from(schema.availability).orderBy(asc(schema.availability.weekday), asc(schema.availability.date), asc(schema.availability.start));
+  return rows.map((r) => ({ id: r.id, weekday: r.weekday, date: r.date, start: r.start, end: r.end, type: r.type, note: r.note }));
+}
+/** True when the lead's number is on the internal DNC list. */
+export async function leadOnDnc(s: Session, leadId: string): Promise<boolean> {
+  guard(s, "view");
+  const [r] = await db.select({ d: DNC_EXISTS.mapWith(Boolean) }).from(schema.lead).where(eq(schema.lead.id, leadId));
+  return r?.d ?? false;
+}
+export async function listCampaignsView(s: Session) {
+  guard(s, "view");
+  const { listCampaigns } = await import("./campaigns");
+  return listCampaigns();
+}

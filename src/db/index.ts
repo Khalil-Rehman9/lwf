@@ -1,0 +1,18 @@
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
+import * as schema from "./schema";
+
+const g = globalThis as unknown as { __sql?: ReturnType<typeof postgres> };
+const url = process.env.DATABASE_URL ?? "postgres://postgres:lwf@localhost:54329/lwf_alex";
+export const sql = g.__sql ?? postgres(url, { max: 10, prepare: false });
+if (process.env.NODE_ENV !== "production") g.__sql = sql;
+export const db = drizzle(sql, { schema });
+export type Db = typeof db;
+export { schema };
+export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+export type Exec = Db | Tx;
+/** Postgres unique violation (23505), also when wrapped by drizzle. */
+export function isUniqueViolation(e: unknown): boolean {
+  const x = e as { code?: string; cause?: { code?: string } };
+  return x?.code === "23505" || x?.cause?.code === "23505";
+}

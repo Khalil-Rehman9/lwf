@@ -1,0 +1,12 @@
+Owner Name,Phone,Phone2,Address,City,Zip,AVM,Total Debt,Equity,LTV,Rate,Lender
+The Irina Atlasman Family Trust & Irina Atlasman,(818) 555-0111,(818) 555-0199,100 Oak St,Calabasas,91302,"$2,000,000","$1,000,000",,,3.1,Chase
+Irina Atlasman,(818) 555-0111,,100 OAK ST.,Calabasas,91302,"$2,000,000","$1,000,000",,,3.1,Chase
+John Smith,555-12,,200 Elm St,Agoura Hills,91301,"$1,500,000","$500,000",,,3.5,Wells
+Dana DncHit,(818) 555-0113,,300 Pine Ave,Tarzana,91356,"$1,800,000","$600,000",,,2.9,BofA
+Over Leveraged,(818) 555-0114,,400 Maple Dr,Woodland Hills,91364,"$1,000,000","$1,200,000",,,4.2,Chase
+Equity Too High,(818) 555-0115,,500 Cedar Ln,Encino,91316,"$2,000,000",,"$2,500,000",,3.3,Chase
+Ltv Mismatch,(818) 555-0116,,600 Birch Rd,West Hills,91307,"$1,000,000","$500,000",,70%,3.0,Wells
+The Family Living Trust,(818) 555-0117,,700 Walnut Way,Hidden Hills,91302,"$3,000,000","$900,000",,,2.75,Chase
+No Avm Owner,(818) 555-0118,,800 Ash Ct,Westlake Village,91361,,"$400,000",,,3.9,Wells
+Mark & Lisa Jones,(818) 555-0119,,900 Spruce Blvd,Calabasas,91302,"$2,200,000","$700,000",,,3.2,Chase
+Irina Atlasman,(818) 555-0111,,101 Different St,Calabasas,91302,"$2,100,000","$1,000,000",,,3.1,Chase

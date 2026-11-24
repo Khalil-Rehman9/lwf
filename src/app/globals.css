@@ -1,0 +1,70 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Design tokens from handoff/index.html. Light is the default; dark follows prefers-color-scheme unless the
+   user picked a theme (data-theme on <html>, persisted in localStorage by the toggle). */
+:root {
+  --brand:#108474; --brand-d:#0b6358; --brand-soft:#e4f3f0; --mint:#9be8d6;
+  --canvas:#f6f7f8; --surface:#ffffff; --soft:#f6f7f8; --soft2:#eef0f2; --line:#e5e7eb; --field:#868b93;
+  --text:#111827; --text2:#374151; --muted:#6b7280; --ink:#111827; --on-ink:#ffffff;
+  --ok-bg:#ecfdf5; --ok-fg:#065f46; --warn-bg:#fffbeb; --warn-fg:#92400e; --err-bg:#fef2f2; --err-fg:#991b1b; --info-bg:#f0f9ff; --info-fg:#075985;
+  --idle-bg:#f3f4f6; --idle-fg:#374151; --br-bg:rgba(16,132,116,.10); --br-fg:#0d6e61;
+  --dis-bg:#e6e8eb; --dis-fg:#555a62; --hover:#f1f2f4; --glass:rgba(255,255,255,.88); --glassline:rgba(229,231,235,.8);
+  --shadow:0 1px 2px rgba(16,24,40,.04),0 10px 30px rgba(16,24,40,.04); --lift:0 18px 40px rgba(16,24,40,.10); --primary-sh:0 6px 16px rgba(16,132,116,.28);
+  --link:#0d6e61; --ring:rgba(16,132,116,.16); --dot-off:#cbd5e1;
+  --c-open-bg:#ecfdf5; --c-open-bd:#a7f3d0; --c-open-fg:#065f46; --c-book-bg:rgba(16,132,116,.15); --c-conf-bg:#108474; --c-blk-bg:#f3f4f6;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --brand:#2bb8a2; --brand-d:#2bb8a2; --brand-soft:#12332e; --canvas:#0e0f11; --surface:#17181b; --soft:#1e2024; --soft2:#26282d; --line:#26282d; --field:#757b86;
+    --text:#f2f3f5; --text2:#cfd2d8; --muted:#9ea2ab; --ink:#eceef2; --on-ink:#111214;
+    --ok-bg:#12291f; --ok-fg:#6ee7b7; --warn-bg:#33280f; --warn-fg:#fcd34d; --err-bg:#3a1716; --err-fg:#fca5a5; --info-bg:#10283a; --info-fg:#7dd3fc;
+    --idle-bg:#26282d; --idle-fg:#b9bdc5; --br-bg:rgba(43,184,162,.16); --br-fg:#5fe0cb;
+    --dis-bg:#2a2c31; --dis-fg:#b0b4bc; --hover:#26282d; --glass:rgba(14,15,17,.86); --glassline:rgba(47,49,55,.7);
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 30px rgba(0,0,0,.25); --lift:0 18px 40px rgba(0,0,0,.45); --primary-sh:0 6px 16px rgba(0,0,0,.4); --link:#5fe0cb;
+    --ring:rgba(43,184,162,.28); --dot-off:#4b5059;
+    --c-open-bg:#12291f; --c-open-bd:#1f5a43; --c-open-fg:#6ee7b7; --c-book-bg:rgba(43,184,162,.22); --c-conf-bg:#1d8f7e; --c-blk-bg:#26282d;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --brand:#2bb8a2; --brand-d:#2bb8a2; --brand-soft:#12332e; --canvas:#0e0f11; --surface:#17181b; --soft:#1e2024; --soft2:#26282d; --line:#26282d; --field:#757b86;
+  --text:#f2f3f5; --text2:#cfd2d8; --muted:#9ea2ab; --ink:#eceef2; --on-ink:#111214;
+  --ok-bg:#12291f; --ok-fg:#6ee7b7; --warn-bg:#33280f; --warn-fg:#fcd34d; --err-bg:#3a1716; --err-fg:#fca5a5; --info-bg:#10283a; --info-fg:#7dd3fc;
+  --idle-bg:#26282d; --idle-fg:#b9bdc5; --br-bg:rgba(43,184,162,.16); --br-fg:#5fe0cb;
+  --dis-bg:#2a2c31; --dis-fg:#b0b4bc; --hover:#26282d; --glass:rgba(14,15,17,.86); --glassline:rgba(47,49,55,.7);
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 30px rgba(0,0,0,.25); --lift:0 18px 40px rgba(0,0,0,.45); --primary-sh:0 6px 16px rgba(0,0,0,.4); --link:#5fe0cb;
+  --ring:rgba(43,184,162,.28); --dot-off:#4b5059;
+  --c-open-bg:#12291f; --c-open-bd:#1f5a43; --c-open-fg:#6ee7b7; --c-book-bg:rgba(43,184,162,.22); --c-conf-bg:#1d8f7e; --c-blk-bg:#26282d;
+  color-scheme: dark;
+}
+
+body { @apply bg-canvas font-sans text-sm text-fg antialiased; overflow-x: hidden; }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 0; }
+.page-rise { animation: rise .35s cubic-bezier(.2,.7,.2,1); }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* live call card: pulse (ringing, talking) and waveform (Alex speaking) */
+.pulse { display:inline-block; width:8px; height:8px; border-radius:50%; background:#10b981; margin-right:6px; animation:pulse 1.4s ease-out infinite; }
+.pulse.ring { background:#0ea5e9; animation-duration:.9s; }
+@keyframes pulse { 0% { box-shadow:0 0 0 0 rgba(16,185,129,.55); } 100% { box-shadow:0 0 0 9px rgba(16,185,129,0); } }
+.pulse.ring { animation-name: pulse-ring; }
+@keyframes pulse-ring { 0% { box-shadow:0 0 0 0 rgba(14,165,233,.55); } 100% { box-shadow:0 0 0 9px rgba(14,165,233,0); } }
+.wave { display:inline-flex; gap:2px; align-items:center; height:14px; margin-left:6px; }
+.wave i { width:3px; background:var(--brand); border-radius:2px; animation:wave 1s ease-in-out infinite; }
+.wave i:nth-child(2) { animation-delay:.15s; } .wave i:nth-child(3) { animation-delay:.3s; } .wave i:nth-child(4) { animation-delay:.45s; }
+@keyframes wave { 0%,100% { height:4px; } 50% { height:14px; } }
+
+table tbody tr { transition: background-color .15s; }
+table tbody tr:hover { background: var(--soft); }
+table tbody tr:last-child > td { border-bottom: 0; }
+table.bare tbody tr:hover { background: transparent; }
+
+/* rail on small screens: horizontal strip */
+.rail-scroll { scrollbar-width: none; }
+.rail-scroll::-webkit-scrollbar { display: none; }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

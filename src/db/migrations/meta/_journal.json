@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1795525255541,
+      "tag": "0000_open_adam_warlock",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795525541552,
+      "tag": "0001_gifted_energizer",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795526653226,
+      "tag": "0002_amazing_mastermind",
+      "breakpoints": true
+    }
+  ]
+}

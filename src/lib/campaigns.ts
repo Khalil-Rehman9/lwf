@@ -1,0 +1,118 @@
+import { and, asc, eq, inArray, notInArray, sql as dsql, count } from "drizzle-orm";
+import { z } from "zod";
+import { db, schema, type Tx } from "@/db";
+import { can, ForbiddenError } from "./rbac";
+import type { Session } from "./auth";
+import { audit } from "./audit";
+import { getSettings, envFlags, effectiveMode } from "./settings";
+import { evaluateGates, GATE } from "./gates";
+import { isDnc, dncSet } from "./dnc";
+import { InputError } from "./dispatcher";
+
+export const campaignInput = z.object({
+  name: z.string().trim().min(1).max(120), zips: z.array(z.string().regex(/^\d{5}$/)).default([]), cities: z.array(z.string().trim().min(1)).default([]),
+  variantMode: z.enum(["A", "B", "AB_alternate"]).default("AB_alternate"), maxAttemptsPerLead: z.number().int().min(1).max(10).default(3),
+  cellOnly: z.boolean().default(true), includeDoNotMail: z.boolean().default(false), start: z.boolean().default(false),
+});
+export type CampaignInput = z.input<typeof campaignInput>;
+type Filters = { zips?: string[]; cities?: string[]; includeDoNotMail?: boolean };
+
+function need(s: Session) { if (!can(s.role, "campaign_manage")) throw new ForbiddenError("campaign_manage"); }
+const norm = (a: string[] | undefined) => (a ?? []).map((x) => x.trim().toLowerCase()).filter(Boolean);
+
+/** Real leads only (not call-me or seed demo rows), matching the campaign filters. */
+const baseFilter = (f: Filters) => and(dsql`(${schema.lead.sourceFile} is null or ${schema.lead.sourceFile} not in ('call_me','seed'))`, filterRest(f));
+function filterRest(f: Filters) {
+  const zips = f.zips ?? []; const cities = norm(f.cities);
+  return and(
+    notInArray(schema.lead.status, ["booked", "removed"]),
+    zips.length ? inArray(schema.lead.zip, zips) : undefined,
+    cities.length ? inArray(dsql`lower(${schema.lead.city})`, cities) : undefined,
+    f.includeDoNotMail ? undefined : eq(schema.lead.doNotMail, false),
+  );
+}
+
+export type Preview = { matching: number; eligible: number; skipped: Record<string, number> };
+/** Eligible leads after the lead-level gates. Time and capacity gates (kill switch, dialer, window, busy, cooldown, quota) are evaluated at dial time. */
+export async function eligiblePreview(s: Session, f: Filters & { variantMode?: "A" | "B" | "AB_alternate"; maxAttemptsPerLead?: number; cellOnly?: boolean }): Promise<Preview> {
+  need(s);
+  const settings = await getSettings();
+  const leads = await db.select().from(schema.lead).where(baseFilter(f));
+  const dnc = await dncSet(leads.map((l) => l.phoneE164));
+  const mode = effectiveMode(settings); const variant = f.variantMode === "B" ? "B" : "A";
+  const skipped: Record<string, number> = {}; let eligible = 0;
+  for (const l of leads) {
+    const r = evaluateGates({
+      now: new Date(), source: "campaign", variant, killSwitch: false, effectiveMode: mode, testNumbers: settings.testNumbers, dialerEnabled: true,
+      window: { startHour: 0, endHour: 24 }, holidays: new Set(), lead: { id: l.id, phoneE164: l.phoneE164, phoneType: l.phoneType, suppressed: l.suppressed, consent: l.consent, attempts: l.attempts, lastCalledAt: null },
+      dnc: dnc.has(l.phoneE164), activeCallForLead: false, campaign: { maxAttempts: f.maxAttemptsPerLead ?? 3, cellOnly: f.cellOnly ?? true }, isCallbackDue: false, cooldownHours: 0,
+      minutesUsedMonth: 0, minutesCap: 1, activeLines: 0, maxConcurrent: 1,
+    }, { skip: [GATE.mode] });
+    if (r.ok) eligible++; else skipped[r.skipReason] = (skipped[r.skipReason] ?? 0) + 1;
+  }
+  return { matching: leads.length, eligible, skipped };
+}
+
+async function populate(tx: Tx, campaignId: string, f: Filters) {
+  const ids = await tx.select({ id: schema.lead.id }).from(schema.lead).where(baseFilter(f)).orderBy(asc(schema.lead.createdAt), asc(schema.lead.id));
+  for (let i = 0; i < ids.length; i += 500) await tx.insert(schema.campaignLead).values(ids.slice(i, i + 500).map((l) => ({ campaignId, leadId: l.id }))).onConflictDoNothing();
+  return ids.length;
+}
+
+export async function createCampaign(s: Session, raw: CampaignInput) {
+  need(s);
+  const i = campaignInput.parse(raw);
+  return db.transaction(async (tx) => {
+    const [c] = await tx.insert(schema.campaign).values({
+      name: i.name, zips: i.zips, cities: i.cities, variantMode: i.variantMode, maxAttemptsPerLead: i.maxAttemptsPerLead, cellOnly: i.cellOnly, includeDoNotMail: i.includeDoNotMail,
+      status: i.start ? "running" : "draft", createdBy: s.username,
+    }).returning();
+    const n = await populate(tx, c.id, { zips: c.zips, cities: c.cities, includeDoNotMail: c.includeDoNotMail });
+    await audit(s.username, "campaign.create", `campaign:${c.id}`, null, { name: c.name, leads: n, status: c.status }, tx);
+    return { ...c, leads: n };
+  });
+}
+
+async function setStatus(s: Session, id: string, to: "running" | "paused" | "stopped", from: string[], action: string) {
+  need(s);
+  return db.transaction(async (tx) => {
+    const [c] = await tx.update(schema.campaign).set({ status: to }).where(and(eq(schema.campaign.id, id), inArray(schema.campaign.status, from as never))).returning();
+    if (!c) { const [ex] = await tx.select().from(schema.campaign).where(eq(schema.campaign.id, id)); if (!ex) throw new InputError("campaign not found"); return { ok: true as const, campaign: ex, changed: false }; }
+    if (to === "stopped") await tx.update(schema.campaignLead).set({ state: "skipped", skipReason: "campaign_stopped" }).where(and(eq(schema.campaignLead.campaignId, id), eq(schema.campaignLead.state, "pending")));
+    await audit(s.username, action, `campaign:${id}`, { status: from }, { status: to }, tx);
+    return { ok: true as const, campaign: c, changed: true };
+  });
+}
+export const pauseCampaign = (s: Session, id: string) => setStatus(s, id, "paused", ["running"], "campaign.pause");
+export const resumeCampaign = (s: Session, id: string) => setStatus(s, id, "running", ["paused", "draft"], "campaign.resume");
+export const stopCampaign = (s: Session, id: string) => setStatus(s, id, "stopped", ["running", "paused", "draft"], "campaign.stop");
+export async function duplicateCampaign(s: Session, id: string) {
+  need(s);
+  const [c] = await db.select().from(schema.campaign).where(eq(schema.campaign.id, id));
+  if (!c) throw new InputError("campaign not found");
+  return createCampaign(s, { name: `${c.name} (copy)`, zips: c.zips, cities: c.cities, variantMode: c.variantMode, maxAttemptsPerLead: c.maxAttemptsPerLead, cellOnly: c.cellOnly, includeDoNotMail: c.includeDoNotMail, start: false });
+}
+
+/** Status as shown to people: a running campaign with the dialer off is "paused_dialer_off". */
+export const displayStatus = (status: string, dialerEnabled = envFlags().dialerEnabled) => (status === "running" && !dialerEnabled ? "paused_dialer_off" : status);
+
+export async function campaignStats(id: string) {
+  const [c] = await db.select().from(schema.campaign).where(eq(schema.campaign.id, id));
+  if (!c) return null;
+  const states = await db.select({ state: schema.campaignLead.state, n: count() }).from(schema.campaignLead).where(eq(schema.campaignLead.campaignId, id)).groupBy(schema.campaignLead.state);
+  const skipRows = await db.select({ r: schema.campaignLead.skipReason, n: count() }).from(schema.campaignLead).where(and(eq(schema.campaignLead.campaignId, id), eq(schema.campaignLead.state, "skipped"))).groupBy(schema.campaignLead.skipReason);
+  const [calls] = await db.select({
+    calls: count(), answered: dsql<number>`count(*) filter (where ${schema.call.answeredAt} is not null)::int`, booked: dsql<number>`count(*) filter (where ${schema.call.outcome} = 'booked')::int`,
+  }).from(schema.call).where(and(eq(schema.call.campaignId, id), eq(schema.call.isSeeded, false)));
+  const by = Object.fromEntries(states.map((x) => [x.state, Number(x.n)]));
+  const total = states.reduce((a, x) => a + Number(x.n), 0);
+  return {
+    id, name: c.name, status: c.status, displayStatus: displayStatus(c.status), leads: total, toGo: (by.pending ?? 0) + (by.queued ?? 0) + (by.dialing ?? 0),
+    calls: Number(calls.calls), answered: calls.answered, booked: calls.booked, skippedTotal: by.skipped ?? 0, skipped: Object.fromEntries(skipRows.map((x) => [x.r ?? "unknown", Number(x.n)])),
+  };
+}
+export async function listCampaigns() {
+  const rows = await db.select().from(schema.campaign).orderBy(asc(schema.campaign.createdAt));
+  return Promise.all(rows.map(async (c) => ({ ...c, displayStatus: displayStatus(c.status), stats: await campaignStats(c.id) })));
+}
+void isDnc;
