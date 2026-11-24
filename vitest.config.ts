@@ -1,6 +1,7 @@
 import { defineConfig } from "vitest/config";
 import path from "node:path";
-export const TEST_DB_URL = "postgres://postgres:lwf@localhost:54329/lwf_alex_test";
+export const TEST_DB_NAME = process.env.TEST_DB_NAME ?? "lwf_alex_test"; // override to run two suites side by side
+export const TEST_DB_URL = `postgres://postgres:lwf@localhost:54329/${TEST_DB_NAME}`;
 export default defineConfig({
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "src") } },
   test: {

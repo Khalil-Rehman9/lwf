@@ -111,6 +111,11 @@ export const cronRun = pgTable("cron_run", {
   ok: boolean("ok"), counts: jsonb("counts"), error: text("error"),
 }, (t) => [index("cron_run_name_idx").on(t.name, t.startedAt)]);
 
+/** Lease-based lock for cron jobs. Works behind a transaction pooler (no session state); expires on its own if a run dies. */
+export const cronLock = pgTable("cron_lock", {
+  name: text("name").primaryKey(), holder: text("holder").notNull(), lockedUntil: ts("locked_until").notNull(),
+});
+
 export const importBatch = pgTable("import_batch", {
   id: id(), filename: text("filename").notNull(), actor: text("actor").notNull(), mapping: jsonb("mapping"), report: jsonb("report").notNull(),
   rejectedCsv: text("rejected_csv"), createdAt: createdAt(),

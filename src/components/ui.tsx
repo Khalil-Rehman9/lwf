@@ -47,8 +47,8 @@ export function Stat({ label, value, sub }: { label: string; value: ReactNode; s
   );
 }
 export const tableCls = "w-full border-collapse text-left text-sm";
-export const thCls = "whitespace-nowrap bg-card-muted px-3.5 py-3 text-xs font-medium uppercase tracking-[0.04em] text-muted";
-export const tdCls = "border-b border-border px-3.5 py-3 align-top";
+export const thCls = "whitespace-nowrap bg-card-muted px-3 py-3 text-xs font-medium uppercase tracking-[0.04em] text-muted";
+export const tdCls = "border-b border-border px-3 py-3 align-top";
 export const inputCls = "min-h-10 max-w-full rounded-field border border-field bg-card px-3.5 py-1.5 text-sm font-normal text-fg transition-[border-color,box-shadow] placeholder:text-muted focus:border-brand focus:outline-none focus:shadow-[0_0_0_4px_var(--ring)] disabled:cursor-not-allowed disabled:border-dis-bg disabled:bg-dis-bg disabled:text-dis-fg";
 const btnBase = "inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm font-medium transition-[transform,background-color,box-shadow] duration-200 hover:-translate-y-px hover:no-underline disabled:cursor-not-allowed disabled:!translate-y-0 disabled:!border-dis-bg disabled:!bg-dis-bg disabled:!text-dis-fg disabled:!shadow-none aria-disabled:cursor-not-allowed aria-disabled:!border-dis-bg aria-disabled:!bg-dis-bg aria-disabled:!text-dis-fg";
 export const btnCls = `${btnBase} border-field bg-card text-fg hover:bg-hover`;

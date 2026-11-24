@@ -14,7 +14,7 @@ export const sess = (role: Role): Session => ({ userId: `u-${role}`, username: r
 export const NOW = new Date("2026-12-08T19:00:00Z"); // Tue 11:00 PST, inside window, no holiday
 
 export async function resetDb() {
-  await sql.unsafe(`truncate table "user","lead","campaign","campaign_lead","agent_version","call","tool_call","webhook_event","sms","booking","availability","holiday","dnc","setting","audit_log","cron_run","import_batch","rate_limit" restart identity cascade`);
+  await sql.unsafe(`truncate table "user","lead","campaign","campaign_lead","agent_version","call","tool_call","webhook_event","sms","booking","availability","holiday","dnc","setting","audit_log","cron_run","cron_lock","import_batch","rate_limit" restart identity cascade`);
 }
 export async function seedBasics(opts: { killSwitch?: boolean } = {}) {
   for (let weekday = 1; weekday <= 5; weekday++) await db.insert(schema.availability).values({ weekday, start: "10:00", end: "16:00", type: "open" });

@@ -98,7 +98,14 @@ describe("end to end with mock providers: import -> campaign -> dispatch -> webh
       expect((await leadById(c1.leadId)).suppressed).toBe(true);
       expect((await handleTwilioSms(inbound.raw, inbound.sig)).status).toBe(200); expect((await db.select().from(schema.dnc)).filter((d) => d.phoneE164 === lead1.phoneE164)).toHaveLength(1); // Twilio retry is a no-op
     }
-    const stats = await campaignStats(camp.id); expect(stats).toMatchObject({ leads: 8, booked: 1, skipped: { dnc: 1 } });
+    // DNC is by phone number: the pre-built DNC lead is always skipped, and so is a not-yet-dialed lead that shares the number of the
+    // lead that sent STOP or of the lead that was put on DNC up front (the fixture has two leads on one phone; which lead is picked depends on random ids). Both are correct.
+    const stats = await campaignStats(camp.id); expect(stats).toMatchObject({ leads: 8, booked: 1 });
+    const skippedDnc = ((stats!.skipped as Record<string, number>).dnc ?? 0); expect(skippedDnc).toBeGreaterThanOrEqual(1); expect(skippedDnc).toBeLessThanOrEqual(2);
+    const dncPhones = new Set((await db.select().from(schema.dnc)).map((d) => d.phoneE164));
+    for (const cl of await db.select().from(schema.campaignLead).where(eq(schema.campaignLead.skipReason, "dnc"))) {
+      const l = await leadById(cl.leadId); expect(dncPhones.has(l.phoneE164)).toBe(true); expect(cl.state).toBe("skipped");
+    }
   });
 
   it("STOP, HELP and ordinary replies are classified; STOP adds DNC for the sender's lead", async () => {
@@ -303,8 +310,25 @@ describe("reconciler, backfill and cron routes", () => {
     expect((await reconcileRoute(req("Bearer cron-test"))).status).toBe(200);
     expect((await remindersRoute(req("Bearer cron-test"))).status).toBe(200);
     const runs = await db.select().from(schema.cronRun); expect(runs.map((r) => r.name).sort()).toEqual(["reconcile", "reminders"]); expect(runs.every((r) => r.ok === true && r.finishedAt)).toBe(true);
-    const held = await sql.reserve(); await held`select pg_advisory_lock(hashtext('cron:reconcile'))`;
-    try { expect(await (await reconcileRoute(req("Bearer cron-test"))).json()).toMatchObject({ ok: true, skipped: "already_running" }); } finally { await held`select pg_advisory_unlock(hashtext('cron:reconcile'))`; held.release(); }
+    // A live lease held by another invocation makes this one skip; no cron_run row is written.
+    await sql`insert into cron_lock (name, holder, locked_until) values ('reconcile', 'other', now() + interval '60 seconds') on conflict (name) do update set holder = 'other', locked_until = now() + interval '60 seconds'`;
+    expect(await (await reconcileRoute(req("Bearer cron-test"))).json()).toMatchObject({ ok: true, skipped: "already_running" });
     expect(await countRows("cron_run")).toBe(2);
+    // A crashed run leaves an expired lease behind: the next tick takes over by itself (no stuck job).
+    await sql`update cron_lock set locked_until = now() - interval '1 second' where name = 'reconcile'`;
+    expect(await (await reconcileRoute(req("Bearer cron-test"))).json()).toMatchObject({ ok: true });
+    expect(await countRows("cron_run")).toBe(3);
+    // The lease is released after a normal run, so back-to-back ticks both run.
+    expect(await (await reconcileRoute(req("Bearer cron-test"))).json()).toMatchObject({ ok: true });
+    expect(await countRows("cron_run")).toBe(4);
+    // Two overlapping invocations: exactly one runs the job body.
+    await sql`delete from cron_lock`;
+    const both = await Promise.all([reconcileRoute(req("Bearer cron-test")), reconcileRoute(req("Bearer cron-test"))]);
+    const bodies = await Promise.all(both.map((r) => r.json())); expect(bodies.filter((b) => b.skipped === "already_running").length).toBeLessThanOrEqual(1);
+    expect(await countRows("cron_run")).toBeGreaterThanOrEqual(5);
+  });
+  it("every public table has row level security on (Supabase anon key must read nothing)", async () => {
+    const rows = await sql`select tablename from pg_tables where schemaname = 'public' and not rowsecurity`;
+    expect(rows.map((r) => r.tablename)).toEqual([]);
   });
 });

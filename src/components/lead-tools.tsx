@@ -2,14 +2,14 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ActionForm, ToggleSwitch } from "./action-form";
-import { btnCls, inputCls, Label, Badge } from "./ui";
+import { btnCls, btnSm, inputCls, Label, Badge } from "./ui";
 import { flagAction, callNowAction, showNumberAction, dncLeadAction } from "@/app/actions/leads";
 
 export function LeadFlags({ leadId, suppressed, consent, approved, dnc, canManage, canDnc }: { leadId: string; suppressed: boolean; consent: boolean; approved: boolean; dnc: boolean; canManage: boolean; canDnc: boolean }) {
   const [askSource, setAskSource] = useState(false);
   const title = canManage ? undefined : "Your role cannot change flags";
   return (
-    <div className="flex min-w-[15rem] flex-wrap items-center gap-1.5">
+    <div className="flex min-w-[13.5rem] flex-wrap items-center gap-1.5">
       <ToggleSwitch action={flagAction} fields={{ leadId, flag: "suppressed" }} on={suppressed} label="Suppressed" danger disabled={!canManage} title={title} />
       {consent || !canManage
         ? <ToggleSwitch action={flagAction} fields={{ leadId, flag: "consent" }} on={consent} label="Consent" disabled={!canManage} title={title} confirm={consent ? "Remove consent for this lead?" : undefined} />
@@ -49,10 +49,10 @@ export function ShowNumber({ leadId, masked, allowed }: { leadId: string; masked
 export function CallNow({ leadId, mode, testNumbers, disabledReason }: { leadId: string; mode: "test" | "live"; testNumbers: string[]; disabledReason?: string }) {
   const [open, setOpen] = useState(false);
   const [callId, setCallId] = useState<string | null>(null);
-  if (disabledReason) return <button type="button" disabled title={disabledReason} className={btnCls}>Call now</button>;
+  if (disabledReason) return <button type="button" disabled title={disabledReason} className={`${btnCls} ${btnSm}`}>Call now</button>;
   return (
     <div className="inline-flex flex-col items-start gap-2">
-      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className={btnCls}>Call now</button>
+      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className={`${btnCls} ${btnSm}`}>Call now</button>
       {open && (
         <ActionForm action={callNowAction} submit={mode === "test" ? "Place test call" : "Place live call"} variant="primary" onResult={(r) => r.ok && setCallId((r.data as { callId?: string } | undefined)?.callId ?? null)}
           confirm={mode === "live" ? "This dials the real homeowner. Continue?" : undefined} className="flex flex-wrap items-end gap-2 rounded-field border border-border bg-card-muted p-2">

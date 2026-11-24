@@ -42,6 +42,7 @@
 }
 
 body { @apply bg-canvas font-sans text-sm text-fg antialiased; overflow-x: hidden; }
+input[type="checkbox"] { accent-color: var(--brand); width: 18px; height: 18px; }
 :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 0; }
 .page-rise { animation: rise .35s cubic-bezier(.2,.7,.2,1); }

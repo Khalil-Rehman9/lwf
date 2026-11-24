@@ -4,7 +4,8 @@ import { InputError } from "./dispatcher";
 import { ConflictError } from "./actions-core";
 import { ImportError } from "./leads-import";
 import { ZodError } from "zod";
-import { sql, db, schema } from "@/db";
+import { db, schema } from "@/db";
+import { sql as dsql } from "drizzle-orm";
 import { eq } from "drizzle-orm";
 import { log } from "./util";
 
@@ -28,26 +29,39 @@ export const bearerOk = (req: Request) => {
   return h.startsWith("Bearer ") && safeEqual(h.slice(7), secret);
 };
 
+/** Lease length: longer than the 60 s function limit, so a crashed run frees the job on its own. */
+const CRON_LEASE_SECONDS = 90;
+
+/** Atomic lease: one statement, no session state, so it is safe behind Supabase/pgbouncer transaction pooling. */
+async function acquireCronLease(name: string, holder: string): Promise<boolean> {
+  const rows = await db.execute(dsql`
+    insert into cron_lock (name, holder, locked_until) values (${name}, ${holder}, now() + make_interval(secs => ${CRON_LEASE_SECONDS}))
+    on conflict (name) do update set holder = excluded.holder, locked_until = excluded.locked_until
+      where cron_lock.locked_until < now()
+    returning holder`);
+  return (rows as unknown as { holder: string }[]).some((r) => r.holder === holder);
+}
+async function releaseCronLease(name: string, holder: string) {
+  await db.execute(dsql`update cron_lock set locked_until = now() where name = ${name} and holder = ${holder}`);
+}
+
 /**
- * Run a cron job body under a session advisory lock (two overlapping invocations never run the same job twice) and record it in cron_run.
- * Handlers are idempotent on their own as well; the lock only avoids wasted and racing work.
+ * Run a cron job body under a lease (two overlapping invocations never run the same job twice) and record it in cron_run.
+ * Handlers are idempotent on their own as well; the lease only avoids wasted and racing work.
  */
 export async function runCron<T extends Record<string, unknown>>(name: string, fn: () => Promise<T>) {
-  const conn = await sql.reserve();
+  const holder = crypto.randomUUID();
+  if (!(await acquireCronLease(name, holder))) return json({ ok: true, skipped: "already_running" });
   try {
-    const [lock] = await conn`select pg_try_advisory_lock(hashtext(${"cron:" + name})) as ok`;
-    if (!lock.ok) return json({ ok: true, skipped: "already_running" });
+    const [run] = await db.insert(schema.cronRun).values({ name }).returning({ id: schema.cronRun.id });
     try {
-      const [run] = await db.insert(schema.cronRun).values({ name }).returning({ id: schema.cronRun.id });
-      try {
-        const counts = await fn();
-        await db.update(schema.cronRun).set({ finishedAt: new Date(), ok: true, counts }).where(eq(schema.cronRun.id, run.id));
-        return json({ ok: true, ...counts });
-      } catch (e) {
-        await db.update(schema.cronRun).set({ finishedAt: new Date(), ok: false, error: (e as Error).message.slice(0, 200) }).where(eq(schema.cronRun.id, run.id));
-        log("cron.error", { name, err: (e as Error).message.slice(0, 100) });
-        return json({ ok: false, error: "failed" }, 500);
-      }
-    } finally { await conn`select pg_advisory_unlock(hashtext(${"cron:" + name}))`; }
-  } finally { conn.release(); }
+      const counts = await fn();
+      await db.update(schema.cronRun).set({ finishedAt: new Date(), ok: true, counts }).where(eq(schema.cronRun.id, run.id));
+      return json({ ok: true, ...counts });
+    } catch (e) {
+      await db.update(schema.cronRun).set({ finishedAt: new Date(), ok: false, error: (e as Error).message.slice(0, 200) }).where(eq(schema.cronRun.id, run.id));
+      log("cron.error", { name, err: (e as Error).message.slice(0, 100) });
+      return json({ ok: false, error: "failed" }, 500);
+    }
+  } finally { await releaseCronLease(name, holder); }
 }
