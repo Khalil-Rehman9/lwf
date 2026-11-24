@@ -3,8 +3,9 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { and, desc, eq } from "drizzle-orm";
 import { db, schema, sql } from "@/db";
-import { getEleven, type ToolSpec } from "@/lib/elevenlabs";
+import { getEleven, type DataCollectionItem, type ToolSpec } from "@/lib/elevenlabs";
 import { sha256 } from "@/lib/util";
+import { env } from "@/lib/env";
 import { publicUrl } from "@/lib/twilio";
 import { audit } from "@/lib/audit";
 
@@ -32,18 +33,30 @@ export function toolSpecs(variant: "A" | "B", secret: string): ToolSpec[] {
   ];
 }
 
+/** Post-call analysis fields (ElevenLabs platform_settings.data_collection). Keys are read back in normalizeAnalysis via data_collection_results[key].value. */
+export const DATA_COLLECTION: Record<string, DataCollectionItem> = {
+  outcome: { type: "string", description: "Final result of the call. Exactly one of: booked, callback, declined, voicemail, no_answer, wrong_number, removed, text_sent, failed. Use removed when the homeowner asked not to be called again." },
+  use_case: { type: "string", description: "What the homeowner said they might use home equity for (for example renovation, paying off debt, college). Empty if they did not say." },
+  objection: { type: "string", description: "The main objection or reason for declining, in a few words. Empty if none." },
+  summary_line: { type: "string", description: "One plain sentence (under 160 characters) summarizing the call for the loan officer. No phone numbers." },
+  callback_note: { type: "string", description: "When and how the homeowner asked to be called back, in their words. Empty if no callback was requested." },
+  mobile_number: { type: "string", description: "The mobile number the homeowner gave for texting, digits only. Empty if none was given." },
+};
+
 /** Create or update both agents, hash the prompt and record a new active AgentVersion when anything changed. */
 export async function syncAgents(actor = "agents:sync") {
-  const secret = process.env.AGENT_TOOL_SECRET;
+  const secret = env("AGENT_TOOL_SECRET");
   if (!secret) throw new Error("AGENT_TOOL_SECRET required");
   const out: { variant: "A" | "B"; version: string; changed: boolean; agentId: string }[] = [];
+  const webhookUrl = publicUrl("/api/webhooks/elevenlabs");
+  const webhook = await getEleven().ensurePostCallWebhook(webhookUrl);
   for (const variant of ["A", "B"] as const) {
     const { firstMessage, prompt } = loadScript(variant);
     const tools = toolSpecs(variant, secret);
-    const promptHash = sha256(JSON.stringify({ firstMessage, prompt, tools: tools.map((x) => [x.name, x.description, x.properties]) }));
+    const promptHash = sha256(JSON.stringify({ firstMessage, prompt, tools: tools.map((x) => [x.name, x.description, x.properties]), dataCollection: DATA_COLLECTION, webhookId: webhook.webhookId }));
     const [active] = await db.select().from(schema.agentVersion).where(and(eq(schema.agentVersion.variant, variant), eq(schema.agentVersion.active, true)));
     if (active && active.promptHash === promptHash) { out.push({ variant, version: active.version, changed: false, agentId: active.elevenAgentId ?? "" }); continue; }
-    const { agentId } = await getEleven().upsertAgent({ name: `Alex ${variant}`, variant, prompt, firstMessage, tools, webhookUrl: publicUrl("/api/webhooks/elevenlabs"), existingAgentId: active?.elevenAgentId ?? process.env[`ELEVENLABS_AGENT_ID_${variant}`] ?? null });
+    const { agentId } = await getEleven().upsertAgent({ name: `Alex ${variant}`, variant, prompt, firstMessage, tools, webhookUrl, postCallWebhookId: webhook.webhookId, dataCollection: DATA_COLLECTION, existingAgentId: active?.elevenAgentId ?? env(`ELEVENLABS_AGENT_ID_${variant}`) ?? null });
     const [last] = await db.select({ v: schema.agentVersion.version }).from(schema.agentVersion).where(eq(schema.agentVersion.variant, variant)).orderBy(desc(schema.agentVersion.createdAt)).limit(1);
     const version = `v${(last ? Number(last.v.replace(/\D/g, "")) : 0) + 1}`;
     await db.transaction(async (tx) => {
@@ -53,9 +66,14 @@ export async function syncAgents(actor = "agents:sync") {
     });
     out.push({ variant, version, changed: true, agentId });
   }
-  return out;
+  return Object.assign(out, { webhook });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  syncAgents().then((r) => { console.log(r.map((x) => `${x.variant} ${x.version} ${x.changed ? "updated" : "unchanged"}`).join(", ")); return sql.end(); }).catch((e) => { console.error(e.message); process.exit(1); });
+  syncAgents().then((r) => {
+    console.log(r.map((x) => `${x.variant} ${x.version} ${x.changed ? "updated" : "unchanged"}`).join(", "));
+    console.log(r.webhook.webhookId ? `Post-call webhook attached: ${r.webhook.webhookId}${r.webhook.created ? " (created)" : ""}` : "Post-call webhook NOT attached.");
+    if (r.webhook.manualStep) console.warn(`REQUIRED MANUAL STEP: ${r.webhook.manualStep}`);
+    return sql.end();
+  }).catch((e) => { console.error(e.message); process.exit(1); });
 }

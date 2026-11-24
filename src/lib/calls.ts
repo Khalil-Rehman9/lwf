@@ -145,6 +145,11 @@ export async function ingestConversation(callId: string, conv: ConversationData,
   patch.analysis = { ...((c.analysis as object) ?? {}), ...Object.fromEntries(Object.entries(analysis).filter(([, v]) => v != null)) };
   if (conv.durationSec != null) patch.durationSec = conv.durationSec;
   if (conv.startedAtUnix && !c.startedAt) patch.startedAt = new Date(conv.startedAtUnix * 1000);
+  // A conversation with audio time or turns means the line was answered (campaign "answered" count and the Floor timer read answeredAt).
+  if (!c.answeredAt && ((conv.durationSec ?? 0) > 0 || conv.transcript.length > 0)) {
+    patch.answeredAt = conv.startedAtUnix ? new Date(conv.startedAtUnix * 1000) : (c.startedAt ?? now);
+    if (!c.startedAt && !patch.startedAt) patch.startedAt = patch.answeredAt;
+  }
   if (conv.hasAudio) patch.recordingUrl = `/api/calls/${callId}/recording`;
   if (conv.terminationReason && !c.endedBy) patch.endedBy = /end_call|agent/i.test(conv.terminationReason) ? "agent" : /client|user|disconnect/i.test(conv.terminationReason) ? "user" : "system";
   await db.update(schema.call).set(patch).where(eq(schema.call.id, callId));
@@ -185,7 +190,8 @@ export async function refetchRecording(callId: string): Promise<{ ok: boolean }>
 }
 
 // ---------- reconciler / backfill ----------
-export async function reconcileStale(now = new Date()): Promise<{ checked: number; synced: number; timedOut: number }> {
+const TWILIO_FINAL = ["completed", "busy", "no-answer", "failed", "canceled"];
+export async function reconcileStale(now = new Date()): Promise<{ checked: number; synced: number; timedOut: number; live: number }> {
   const { getEleven } = await import("./elevenlabs"); const { getTwilio } = await import("./twilio");
   const s = await getSettings();
   const qCut = new Date(now.getTime() - s.staleQueuedMin * 60_000); const pCut = new Date(now.getTime() - s.staleInProgressMin * 60_000);
@@ -193,25 +199,35 @@ export async function reconcileStale(now = new Date()): Promise<{ checked: numbe
     and(inArray(schema.call.status, ["queued", "dialing", "ringing"]), lt(schema.call.createdAt, qCut)),
     and(eq(schema.call.status, "in_progress"), lt(dsql`coalesce(${schema.call.answeredAt}, ${schema.call.startedAt}, ${schema.call.createdAt})`, dsql`${pCut.toISOString()}::timestamptz`)),
   )).limit(50);
-  let synced = 0, timedOut = 0;
+  let synced = 0, timedOut = 0, live = 0;
   for (const c of stale) {
-    let resolved = false;
+    // ElevenLabs outbound calls have no per-call Twilio statusCallback, so a live call can sit in "dialing" with no webhook: ask both providers before giving up on it.
+    let resolved = false; let stillLive: "ringing" | "answered" | null = null; let answeredAt: Date | null = null;
     try {
       if (c.twilioCallSid) {
         const t = await getTwilio().fetchCall(c.twilioCallSid);
-        if (t && ["completed", "busy", "no-answer", "failed", "canceled"].includes(t.status)) { await applyTwilioStatus({ callSid: c.twilioCallSid, callStatus: t.status, answeredBy: t.answeredBy, durationSec: t.durationSec }, now); resolved = true; }
+        if (t && TWILIO_FINAL.includes(t.status)) { await applyTwilioStatus({ callSid: c.twilioCallSid, callStatus: t.status, answeredBy: t.answeredBy, durationSec: t.durationSec }, now); resolved = true; }
+        else if (t && t.status === "in-progress") stillLive = "answered";
+        else if (t && (t.status === "ringing" || t.status === "queued")) stillLive = "ringing";
       }
       if (c.elevenConversationId) {
         const conv = await getEleven().getConversation(c.elevenConversationId);
         if (conv && (conv.status === "done" || conv.status === "failed")) { await ingestConversation(c.id, conv, now); resolved = true; }
+        else if (conv && !resolved && (conv.status === "in_progress" || conv.status === "processing")) { stillLive = "answered"; answeredAt = conv.startedAtUnix ? new Date(conv.startedAtUnix * 1000) : null; }
       }
     } catch (e) { log("reconcile.error", { callId: c.id, err: (e as Error).message.slice(0, 80) }); }
     if (resolved) { synced++; continue; }
+    if (stillLive) {
+      // Not stuck: never time out a call a provider still reports as running. Status only moves forward.
+      if (stillLive === "answered") await advanceStatus(c.id, "in_progress", { answeredAt: c.answeredAt ?? answeredAt ?? now, startedAt: c.startedAt ?? answeredAt ?? now }, db, now);
+      else await advanceStatus(c.id, "ringing", {}, db, now);
+      live++; continue;
+    }
     if (await advanceStatus(c.id, "ended", { endedAt: now, endedBy: "reconciler" }, db, now)) {
       await setOutcome(c.id, "timed_out", "reconciler", now); await finalizeCall(c.id, now); timedOut++;
     }
   }
-  return { checked: stale.length, synced, timedOut };
+  return { checked: stale.length, synced, timedOut, live };
 }
 
 /** Ended calls missing transcript or recording: refetch. Ended with no outcome for a long time: timed_out. */

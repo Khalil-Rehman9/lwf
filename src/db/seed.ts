@@ -9,10 +9,10 @@ import { firstNamesFrom } from "../lib/names";
 
 async function main() {
   // users
-  const adminPw = process.env.SEED_ADMIN_PASSWORD;
+  const adminPw = process.env.SEED_ADMIN_PASSWORD?.trim();
   if (!adminPw) throw new Error("SEED_ADMIN_PASSWORD required");
   const users: [string, string, "admin" | "operator" | "viewer"][] = [
-    [(process.env.SEED_ADMIN_USER ?? "admin").trim().toLowerCase(), adminPw, "admin"], ["operator", adminPw, "operator"], ["tal", adminPw, "viewer"],
+    [(process.env.SEED_ADMIN_USER?.trim() || "admin").trim().toLowerCase(), adminPw, "admin"], ["operator", adminPw, "operator"], ["tal", adminPw, "viewer"],
   ];
   for (const [username, pw, role] of users) {
     await db.insert(schema.user).values({ username, passwordHash: await hashPassword(pw), role }).onConflictDoNothing({ target: schema.user.username });

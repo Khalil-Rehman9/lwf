@@ -1,3 +1,4 @@
+import { env } from "./env";
 import { safeEqual } from "./util";
 import { ForbiddenError, UnauthorizedError } from "./rbac";
 import { InputError } from "./dispatcher";
@@ -23,7 +24,7 @@ export function errorResponse(e: unknown) {
 }
 
 export const bearerOk = (req: Request) => {
-  const secret = process.env.CRON_SECRET;
+  const secret = env("CRON_SECRET");
   if (!secret) return false; // fail closed
   const h = req.headers.get("authorization") ?? "";
   return h.startsWith("Bearer ") && safeEqual(h.slice(7), secret);

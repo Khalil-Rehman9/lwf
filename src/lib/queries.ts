@@ -11,6 +11,7 @@ import { activeLines, minutesUsedThisMonth, isStale, ACTIVE_STATUSES } from "./c
 import { generateSlots } from "./availability";
 import { ptParts, ptToUtc, fmtPT } from "./time";
 import { smsReadiness } from "./sms";
+import { env as envVar } from "./env";
 import { qaFailed, QA_KEYS, type QaChecks } from "./qa";
 
 const REAL_LEAD = dsql`(${schema.lead.sourceFile} is null or ${schema.lead.sourceFile} not in ('call_me','seed'))`;
@@ -30,7 +31,7 @@ export async function floorSnapshot(s: Session, now = new Date()) {
     .where(and(eq(schema.call.isSeeded, false), inArray(schema.call.status, ACTIVE_STATUSES))).orderBy(desc(schema.call.createdAt)).limit(50);
   const tools = live.length ? await db.select().from(schema.toolCall).where(inArray(schema.toolCall.callId, live.map((x) => x.c.id))) : [];
   const liveCards = live.map(({ c, l, cmp }) => {
-    const names = new Set(tools.filter((x) => x.callId === c.id && (x.result as { ok?: boolean } | null)?.ok === true).map((x) => x.name)); // only tools that succeeded advance the progress bar
+    const names = new Set(tools.filter((x) => x.callId === c.id && (x.result as { ok?: boolean } | null)?.ok === true && !(x.name === "send_sms_summary" && (x.result as { textSent?: boolean }).textSent === false)).map((x) => x.name)); // only tools that succeeded advance the progress bar; a text that was only logged (not sent) does not
     const elapsed = c.status === "in_progress" ? Math.max(0, Math.round((now.getTime() - (c.answeredAt ?? c.startedAt ?? c.createdAt).getTime()) / 1000)) : 0;
     const step = names.has("book_appointment") ? 4 : names.has("send_sms_summary") ? 3 : names.has("capture_mobile_number") ? 2 : c.status === "in_progress" && elapsed > 15 ? 1 : 0;
     const tr = Array.isArray(c.transcript) ? (c.transcript as { role: string; message: string }[]) : [];
@@ -180,8 +181,8 @@ export async function settingsView(s: Session) {
     effectiveMode: effectiveMode(settings), env: { outboundLive: env.outboundLive, dialerEnabled: env.dialerEnabled, mock: env.mock },
     sms: await smsReadiness(),
     integrations: {
-      elevenlabs: { configured: !!process.env.ELEVENLABS_API_KEY || env.mock, agentA: maskId(process.env.ELEVENLABS_AGENT_ID_A), agentB: maskId(process.env.ELEVENLABS_AGENT_ID_B), phoneNumberId: maskId(process.env.ELEVENLABS_PHONE_NUMBER_ID) },
-      twilio: { configured: (!!process.env.TWILIO_ACCOUNT_SID && !!process.env.TWILIO_AUTH_TOKEN) || env.mock, accountSid: maskId(process.env.TWILIO_ACCOUNT_SID), messagingService: maskId(process.env.TWILIO_MESSAGING_SERVICE_SID), tenDlcApproved: settings.smsReadiness?.tenDlcApproved === true },
+      elevenlabs: { configured: !!envVar("ELEVENLABS_API_KEY") || env.mock, agentA: maskId(envVar("ELEVENLABS_AGENT_ID_A")), agentB: maskId(envVar("ELEVENLABS_AGENT_ID_B")), phoneNumberId: maskId(envVar("ELEVENLABS_PHONE_NUMBER_ID")) },
+      twilio: { configured: (!!envVar("TWILIO_ACCOUNT_SID") && !!envVar("TWILIO_AUTH_TOKEN")) || env.mock, accountSid: maskId(envVar("TWILIO_ACCOUNT_SID")), messagingService: maskId(envVar("TWILIO_MESSAGING_SERVICE_SID")), tenDlcApproved: settings.smsReadiness?.tenDlcApproved === true },
     },
     agentVersions: s.role === "admin" ? versions.map((v) => ({ id: v.id, variant: v.variant, version: v.version, promptHash: v.promptHash.slice(0, 12), active: v.active, at: v.createdAt.toISOString(), elevenAgentId: maskId(v.elevenAgentId ?? undefined) })) : [],
   };
@@ -217,6 +218,11 @@ export async function healthView(s: Session, now = new Date()) {
   const latestCallHook = [hookAt.get("twilio-voice"), hookAt.get("elevenlabs")].filter((d): d is Date => !!d).sort((a, b) => b.getTime() - a.getTime())[0];
   const silentMin = latestCallHook ? Math.floor((now.getTime() - latestCallHook.getTime()) / 60_000) : null;
   if (activeCalls > 0 && (silentMin == null || silentMin > WEBHOOK_SILENCE_MIN)) alerts.push({ code: "webhook_silent", message: `No Twilio or ElevenLabs webhook for ${silentMin == null ? "ever" : `${silentMin} min`} while ${activeCalls} call(s) are active` });
+  // Calls were placed long enough ago for the post-call webhook to have fired, but ElevenLabs never delivered one: webhook not registered, wrong URL or wrong secret.
+  if (!hookAt.has("elevenlabs")) {
+    const [placed] = await db.select({ n: count() }).from(schema.call).where(and(eq(schema.call.isSeeded, false), dsql`${schema.call.elevenConversationId} is not null`, lt(schema.call.createdAt, new Date(now.getTime() - WEBHOOK_SILENCE_MIN * 60_000))));
+    if (placed.n > 0) alerts.push({ code: "no_elevenlabs_webhook", message: "No ElevenLabs post-call webhook seen yet although calls were placed. Check the webhook in ElevenLabs (URL and signing secret) or run agents:sync." });
+  }
   if (staleCalls > 0) alerts.push({ code: "stale_calls", message: `${staleCalls} stale call(s) waiting for the reconciler` });
   const disp = cron.find((c) => c.name === "dispatch");
   if (env.dialerEnabled && settings.killSwitch === false && disp && (disp.ageMin == null || disp.ageMin > 5)) alerts.push({ code: "dispatcher_not_running", message: "Dialer is on but the dispatcher has not run in the last 5 minutes" });

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- untyped third-party JSON payloads are narrowed field by field */
 import twilio from "twilio";
 import { sha256 } from "./util";
+import { env } from "./env";
 
 /** Twilio access behind one interface. MOCK_PROVIDERS=true returns a deterministic fake (signature validation stays real). */
 export type CallInfo = { status: string; durationSec: number | null; answeredBy?: string | null };
@@ -10,25 +11,25 @@ export interface TwilioClient {
   sendSms(r: { to: string; body: string; statusCallback: string; idempotencyKey: string }): Promise<SmsSendResult>;
   lookupLineType(e164: string): Promise<"cell" | "landline" | "unknown">;
 }
-const authToken = () => process.env.TWILIO_AUTH_TOKEN ?? "";
+const authToken = () => env("TWILIO_AUTH_TOKEN") ?? "";
 
-export const publicUrl = (path: string) => `${(process.env.APP_BASE_URL ?? "").replace(/\/$/, "")}${path}`;
+export const publicUrl = (path: string) => `${(env("APP_BASE_URL") ?? "").replace(/\/$/, "")}${path}`;
 
 /** Validate X-Twilio-Signature against the exact public URL (APP_BASE_URL, not the request host). Fails closed. */
 export function validateTwilioSignature(path: string, params: Record<string, string>, signature: string | null): boolean {
   const token = authToken();
-  if (!token || !signature || !process.env.APP_BASE_URL) return false;
+  if (!token || !signature || !env("APP_BASE_URL")) return false;
   try { return twilio.validateRequest(token, signature, publicUrl(path), params); } catch { return false; }
 }
 export const signTwilio = (path: string, params: Record<string, string>) => twilio.getExpectedTwilioSignature(authToken(), publicUrl(path), params);
 
 class RealTwilio implements TwilioClient {
-  private c = twilio(process.env.TWILIO_ACCOUNT_SID!, process.env.TWILIO_AUTH_TOKEN!);
+  private c = twilio(env("TWILIO_ACCOUNT_SID")!, env("TWILIO_AUTH_TOKEN")!);
   async fetchCall(sid: string) {
     try { const c = await this.c.calls(sid).fetch(); return { status: c.status, durationSec: c.duration ? Number(c.duration) : null, answeredBy: (c as unknown as { answeredBy?: string }).answeredBy ?? null }; } catch { return null; }
   }
   async sendSms(r: { to: string; body: string; statusCallback: string }) {
-    const sid = process.env.TWILIO_MESSAGING_SERVICE_SID;
+    const sid = env("TWILIO_MESSAGING_SERVICE_SID");
     if (!sid) throw new Error("TWILIO_MESSAGING_SERVICE_SID missing");
     const m = await this.c.messages.create({ to: r.to, body: r.body, messagingServiceSid: sid, statusCallback: r.statusCallback });
     return { sid: m.sid, status: m.status === "sent" ? ("sent" as const) : ("queued" as const) };
@@ -47,6 +48,6 @@ export class MockTwilio implements TwilioClient {
 export const mockTwilio = ((globalThis as any).__mockTwilio ??= new MockTwilio()) as MockTwilio;
 export function getTwilio(): TwilioClient {
   if (process.env.MOCK_PROVIDERS === "true") return mockTwilio;
-  if (!process.env.TWILIO_ACCOUNT_SID || !process.env.TWILIO_AUTH_TOKEN) throw new Error("Twilio credentials missing");
+  if (!env("TWILIO_ACCOUNT_SID") || !env("TWILIO_AUTH_TOKEN")) throw new Error("Twilio credentials missing");
   return new RealTwilio();
 }

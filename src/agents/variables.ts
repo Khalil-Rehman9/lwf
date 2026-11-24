@@ -4,7 +4,7 @@ import { confirmationText } from "@/lib/time";
 export const LO_NAME = "Tal Topel";
 export const COMPANY = "Light Work Finance";
 export type DynamicVars = Record<string, string | boolean>;
-/** Every variable the prompts reference. Always sent, empty string when unknown. AVM, equity, lender and rates are deliberately NOT included. */
+/** Every variable the prompts reference. Always sent, empty string when unknown (except homeowner_first_name, which is "there" so the greeting never reads "Hi , this is Alex"). AVM, equity, lender and rates are deliberately NOT included. */
 export const VARIABLE_NAMES = ["homeowner_first_name", "homeowner_full_name", "city", "lo_name", "company", "variant", "offered_slots", "callback_number", "is_test"] as const;
 
 const ENTITY = /\b(trust|family|living|revocable|rlt|fmtr|irrevocable|estate|llc|inc|ttee|trustee|trustees)\b/gi;
@@ -21,7 +21,7 @@ export function offeredSlotsText(slots: Date[]): string {
 export function buildDynamicVariables(i: { ownerNames: string; firstNames?: string[]; city: string; variant: "A" | "B"; slots: Date[]; callbackNumber: string; isTest: boolean }): DynamicVars {
   const firstNames = i.firstNames ?? firstNamesFrom(i.ownerNames);
   return {
-    homeowner_first_name: firstNames[0] ?? "", homeowner_full_name: fullNameFrom(i.ownerNames), city: i.city ?? "", lo_name: LO_NAME, company: COMPANY,
+    homeowner_first_name: firstNames[0]?.trim() || "there", homeowner_full_name: fullNameFrom(i.ownerNames), city: i.city ?? "", lo_name: LO_NAME, company: COMPANY,
     variant: i.variant, offered_slots: offeredSlotsText(i.slots), callback_number: i.callbackNumber ?? "", is_test: i.isTest,
   };
 }

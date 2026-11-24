@@ -2,6 +2,7 @@
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { hmacHex, safeEqual, log } from "./util";
+import { env } from "./env";
 import { validateTwilioSignature } from "./twilio";
 import { applyTwilioStatus, ingestConversation, advanceStatus, setOutcome, finalizeCall } from "./calls";
 import { normalizeConversation } from "./elevenlabs";
@@ -58,7 +59,7 @@ export async function handleTwilioSmsStatus(raw: string, signature: string | nul
 
 // ---------- ElevenLabs ----------
 /** Header `ElevenLabs-Signature: t=<unix>,v0=<hmac sha256 hex of "t.rawBody">`. Constant-time compare, timestamp tolerance. */
-export function verifyElevenSignature(raw: string, header: string | null, nowMs = Date.now(), secret = process.env.ELEVENLABS_WEBHOOK_SECRET): boolean {
+export function verifyElevenSignature(raw: string, header: string | null, nowMs = Date.now(), secret = env("ELEVENLABS_WEBHOOK_SECRET")): boolean {
   if (!secret || !header) return false;
   const parts = Object.fromEntries(header.split(",").map((p) => { const i = p.indexOf("="); return [p.slice(0, i).trim(), p.slice(i + 1).trim()]; }));
   const t = Number(parts.t); const v = parts.v0;
@@ -66,7 +67,7 @@ export function verifyElevenSignature(raw: string, header: string | null, nowMs 
   if (Math.abs(nowMs / 1000 - t) > TOLERANCE_SEC) return false;
   return safeEqual(hmacHex(secret, `${parts.t}.${raw}`), v);
 }
-export const signEleven = (raw: string, t: number, secret = process.env.ELEVENLABS_WEBHOOK_SECRET ?? "") => `t=${t},v0=${hmacHex(secret, `${t}.${raw}`)}`;
+export const signEleven = (raw: string, t: number, secret = env("ELEVENLABS_WEBHOOK_SECRET") ?? "") => `t=${t},v0=${hmacHex(secret, `${t}.${raw}`)}`;
 
 export async function handleElevenLabs(raw: string, header: string | null, now = new Date()): Promise<WebhookReply> {
   if (!verifyElevenSignature(raw, header, now.getTime())) return { status: 401, body: "invalid signature" };

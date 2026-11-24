@@ -1,11 +1,12 @@
 import { and, desc, eq, inArray, or, sql as dsql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { getSettings, envFlags } from "./settings";
+import { getSettings, envFlags, effectiveMode } from "./settings";
 import { getTwilio, publicUrl } from "./twilio";
 import { isDnc, addDncTx } from "./dnc";
 import { maskPhone } from "./mask";
 import { toE164 } from "./phone";
 import { sha256, log } from "./util";
+import { env } from "./env";
 
 export const STOP_WORDS = ["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"] as const;
 export const classifyInbound = (body: string): "stop" | "help" | "other" => {
@@ -23,10 +24,10 @@ export type SmsReadiness = { ready: boolean; checks: { key: string; ok: boolean;
 /** All must pass before SMS sending can be switched on. */
 export async function smsReadiness(): Promise<SmsReadiness> {
   const s = await getSettings();
-  const base = process.env.APP_BASE_URL ?? "";
+  const base = env("APP_BASE_URL") ?? "";
   const checks = [
-    { key: "messaging_service", ok: !!process.env.TWILIO_MESSAGING_SERVICE_SID, detail: "TWILIO_MESSAGING_SERVICE_SID is set" },
-    { key: "twilio_credentials", ok: !!process.env.TWILIO_ACCOUNT_SID && !!process.env.TWILIO_AUTH_TOKEN, detail: "Twilio account SID and auth token are set" },
+    { key: "messaging_service", ok: !!env("TWILIO_MESSAGING_SERVICE_SID"), detail: "TWILIO_MESSAGING_SERVICE_SID is set" },
+    { key: "twilio_credentials", ok: !!env("TWILIO_ACCOUNT_SID") && !!env("TWILIO_AUTH_TOKEN"), detail: "Twilio account SID and auth token are set" },
     { key: "ten_dlc_approved", ok: s.smsReadiness?.tenDlcApproved === true, detail: "10DLC campaign marked approved by an admin" },
     { key: "webhook_urls", ok: /^https:\/\//.test(base), detail: "APP_BASE_URL is a public https URL (inbound + status webhooks)" },
     { key: "links", ok: !!s.infoLink && !!s.bookingLink, detail: "info link and booking link are set" },
@@ -95,11 +96,16 @@ export async function handleInboundSms(i: { from: string; body: string; messageS
       const leads = await tx.select().from(schema.lead).where(or(eq(schema.lead.phoneE164, from), eq(schema.lead.mobileCaptured, from), dsql`${from} = any(${schema.lead.altPhones})`));
       const [prev] = await tx.select({ leadId: schema.sms.leadId }).from(schema.sms).where(and(eq(schema.sms.to, from), eq(schema.sms.direction, "out"))).orderBy(desc(schema.sms.createdAt)).limit(1);
       const ids = new Set(leads.map((l) => l.id)); if (prev?.leadId) ids.add(prev.leadId);
-      const isTeamTest = s.testNumbers.includes(from);
-      await addDncTx(tx, { phoneE164: from, reason: "sms_stop", leadId: prev?.leadId ?? leads[0]?.id ?? null, actor: "twilio-sms", skipNumberRow: isTeamTest });
+      // TEST mode only: a team test phone must never end up on DNC (the tester's own Call me would be refused). In LIVE every STOP is honoured.
+      const testMode = effectiveMode(s) === "test";
+      const isTeamTest = (n: string) => testMode && s.testNumbers.includes(n);
+      await addDncTx(tx, { phoneE164: from, reason: "sms_stop", leadId: prev?.leadId ?? leads[0]?.id ?? null, actor: "twilio-sms", skipNumberRow: isTeamTest(from) });
       for (const id of ids) {
         const [l] = await tx.select().from(schema.lead).where(eq(schema.lead.id, id));
-        if (l) await addDncTx(tx, { phoneE164: l.phoneE164, reason: "sms_stop", leadId: l.id, actor: "twilio-sms" });
+        if (!l) continue;
+        // Call me / seed demo leads exist only to ring a team phone: leave them alone when that phone sent the STOP.
+        if (isTeamTest(from) && (l.sourceFile === "call_me" || l.sourceFile === "seed")) continue;
+        await addDncTx(tx, { phoneE164: l.phoneE164, reason: "sms_stop", leadId: l.id, actor: "twilio-sms", skipNumberRow: isTeamTest(l.phoneE164) });
       }
       return ids.size;
     });

@@ -38,6 +38,7 @@ export function parseCallbackTime(v: string): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+const SENT_STATUSES: string[] = ["queued", "sent", "delivered"];
 const redact = (name: string, args: Record<string, unknown>) => (name === "capture_mobile_number" && typeof args.number === "string" ? { number: maskPhone(args.number) } : args);
 
 /**
@@ -94,13 +95,17 @@ const handlers: { [K in ToolName]: (ctx: Ctx, args: z.infer<(typeof schemas)[K]>
     const [fresh] = await db.select().from(schema.lead).where(eq(schema.lead.id, lead.id));
     if (!fresh.mobileCaptured) return { ok: false, error: "no_mobile", message: "I need the mobile number first." };
     const s = await getSettings();
+    // The template carries both links; never send (or log as sent) a text with a hole in it.
+    if (!s.infoLink?.trim() || !s.bookingLink?.trim()) return { ok: false, error: "links_not_configured", message: "I am not able to send the text right now. Tell the homeowner the team will follow up, and carry on with the call." };
     // TEST: the same team test number that was dialed receives the text.
     const to = call.mode === "test" ? call.dialedNumber : fresh.mobileCaptured;
     const body = renderSummarySms({ firstName: fresh.firstNames[0], infoLink: s.infoLink, bookingLink: s.bookingLink });
     const r = await sendSms({ callId: call.id, leadId: fresh.id, to, body, leadPhone: fresh.phoneE164, idempotencyKey: `sms:${call.id}:summary` });
     if (r.status === "failed") return { ok: false, error: r.reason ?? "failed", message: "I was not able to send the text." };
+    // Only a text that was actually handed to the provider counts. logged_only (SMS off or kill switch) sent nothing: no text_sent outcome, no promise of a queued text.
+    if (!SENT_STATUSES.includes(r.status)) return { ok: true, textSent: false, smsStatus: r.status, message: "The text could not go out automatically right now. Tell the homeowner our team will text them shortly. Do not say the text is on its way." };
     await setOutcome(call.id, "text_sent", "tool");
-    return { ok: true, smsStatus: r.status, message: r.status === "logged_only" ? "The text is queued." : "The text is on its way." };
+    return { ok: true, textSent: true, smsStatus: r.status, message: "The text is on its way." };
   },
 
   async book_appointment({ call, lead, now }, { slot }) {

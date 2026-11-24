@@ -73,13 +73,13 @@ describe("agent scripts and variables", () => {
   it("both scripts carry the disclosure, the guardrails and every variable; no AVM, equity or lender variable is ever sent", () => {
     for (const v of ["A", "B"] as const) {
       const { prompt, firstMessage } = loadScript(v);
-      expect(firstMessage.toLowerCase()).toContain("ai assistant"); expect(prompt).toMatch(/at most two times/i); expect(prompt).toMatch(/Never state or discuss interest rates/i);
+      expect(firstMessage.toLowerCase()).toContain("ai assistant"); expect(firstMessage.toLowerCase()).toContain("this call may be recorded"); // disclosure and recording notice in the first spoken line expect(prompt).toMatch(/at most two times/i); expect(prompt).toMatch(/Never state or discuss interest rates/i);
       expect(prompt).toMatch(/Never say the home value, equity, loan balance/i); expect(prompt).toMatch(/voicemail/i);
       for (const n of VARIABLE_NAMES.filter((x) => x !== "homeowner_full_name" && x !== "is_test")) expect(prompt + firstMessage, n).toContain(`{{${n}}}`);
     }
     expect(loadScript("A").prompt).toContain("send_sms_summary"); expect(loadScript("B").prompt).not.toContain("send_sms_summary");
     const vars = buildDynamicVariables({ ownerNames: "The Irina Atlasman Family Trust", city: "Calabasas", variant: "A", slots: [new Date("2026-12-08T21:00:00Z")], callbackNumber: "+18185550100", isTest: true });
     expect(Object.keys(vars).sort()).toEqual([...VARIABLE_NAMES].sort()); expect(vars.homeowner_first_name).toBe("Irina"); expect(String(vars.offered_slots)).toContain("1:00 PM Pacific");
-    expect(buildDynamicVariables({ ownerNames: "Family Trust", city: "X", variant: "B", slots: [], callbackNumber: "", isTest: false }).homeowner_first_name).toBe("");
+    expect(buildDynamicVariables({ ownerNames: "Family Trust", city: "X", variant: "B", slots: [], callbackNumber: "", isTest: false }).homeowner_first_name).toBe("there"); // never "Hi , this is Alex"
   });
 });

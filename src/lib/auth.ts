@@ -3,11 +3,12 @@ import { cookies } from "next/headers";
 import argon2 from "argon2";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { env } from "./env";
 import { can, ForbiddenError, UnauthorizedError, type Permission, type Role } from "./rbac";
 
 const COOKIE = "alex_session";
 const key = () => {
-  const secret = process.env.AUTH_SECRET;
+  const secret = env("AUTH_SECRET");
   if (!secret && process.env.NODE_ENV === "production") throw new Error("AUTH_SECRET is required in production"); // fail closed
   return new TextEncoder().encode(secret ?? "dev-only-secret-dev-only-secret-00");
 };

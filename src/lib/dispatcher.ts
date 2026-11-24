@@ -14,6 +14,7 @@ import { firstNamesFrom } from "./names";
 import { formatInTimeZone } from "date-fns-tz";
 import { PT } from "./time";
 import { hashInt, log } from "./util";
+import { env } from "./env";
 import { maskPhone } from "./mask";
 import type { Persona } from "./elevenlabs";
 
@@ -21,9 +22,11 @@ type Lead = typeof schema.lead.$inferSelect;
 type CampaignRow = typeof schema.campaign.$inferSelect;
 export type DialOutcome = { ok: true; callId: string; existing?: boolean } | { ok: false; skipReason: SkipReason | "dial_failed" | "invalid_input" };
 export class InputError extends Error { constructor(msg: string) { super(msg); } }
+/** Agent id or phone number id missing: a configuration problem, never the homeowner's fault, so it must not use up an attempt. */
+class ProviderNotConfigured extends Error { constructor(msg: string) { super(msg); } }
 
 const minuteBucket = (now: Date) => Math.floor(now.getTime() / 60_000);
-const TRANSIENT_GLOBAL: SkipReason[] = ["kill_switch", "dialer_disabled", "outside_window", "holiday", "no_capacity", "no_quota", "settings_unavailable", "no_test_numbers"];
+const TRANSIENT_GLOBAL: SkipReason[] = ["kill_switch", "dialer_disabled", "outside_window", "holiday", "no_capacity", "no_quota", "settings_unavailable", "no_test_numbers", "provider_not_configured", "no_callback_number"];
 
 export function pickVariant(mode: CampaignRow["variantMode"], leadId: string, attemptNo: number): "A" | "B" {
   if (mode === "A" || mode === "B") return mode;
@@ -70,6 +73,12 @@ export async function reserveCall(p: ReserveParams): Promise<Reserved> {
         if (p.campaign) await markSkip(tx, p.campaign.id, lead.id, res.skipReason);
         return { ok: false, skipReason: res.skipReason, gate: res.gate } as Reserved;
       }
+      // LIVE: the voicemail message tells people to call back, so an empty callback number must never reach a homeowner.
+      if (res.mode === "live" && p.source !== "seed" && !settings.callbackNumber?.trim()) {
+        log("gate.fail", { leadId: lead.id, source: p.source, reason: "no_callback_number" });
+        if (p.campaign) await markSkip(tx, p.campaign.id, lead.id, "no_callback_number");
+        return { ok: false, skipReason: "no_callback_number" } as Reserved;
+      }
       const slots = await offeredSlots(2, p.now, tx);
       const [call] = await tx.insert(schema.call).values({
         leadId: lead.id, campaignId: p.campaign?.id ?? null, source: p.source, variant: p.variant, dialedNumber: res.dialNumber, mode: res.mode, idempotencyKey: p.idempotencyKey,
@@ -95,7 +104,7 @@ async function markSkip(tx: Tx, campaignId: string, leadId: string, reason: Skip
 
 async function agentFor(variant: "A" | "B") {
   const [v] = await db.select().from(schema.agentVersion).where(and(eq(schema.agentVersion.variant, variant), eq(schema.agentVersion.active, true)));
-  const agentId = v?.elevenAgentId ?? process.env[`ELEVENLABS_AGENT_ID_${variant}`] ?? (envFlags().mock ? `mock_agent_${variant}` : null);
+  const agentId = v?.elevenAgentId ?? env(`ELEVENLABS_AGENT_ID_${variant}`) ?? (envFlags().mock ? `mock_agent_${variant}` : null);
   return { agentId, versionId: v?.id ?? null };
 }
 
@@ -106,8 +115,8 @@ export async function dialReserved(r: Extract<Reserved, { ok: true }>, now: Date
   if (r.existing) return { ok: true, callId: call.id, existing: true };
   try {
     const { agentId, versionId } = await agentFor(call.variant);
-    const phoneNumberId = process.env.ELEVENLABS_PHONE_NUMBER_ID ?? (envFlags().mock ? "mock_phone" : null);
-    if (!agentId || !phoneNumberId) throw new Error("agent or phone number not configured");
+    const phoneNumberId = env("ELEVENLABS_PHONE_NUMBER_ID") ?? (envFlags().mock ? "mock_phone" : null);
+    if (!agentId || !phoneNumberId) throw new ProviderNotConfigured("agent or phone number not configured");
     const slots = (Array.isArray(call.offeredSlots) ? (call.offeredSlots as string[]) : []).map((s) => new Date(s));
     const vars = buildDynamicVariables({ ownerNames: lead.ownerNames, firstNames: lead.firstNames, city: lead.city, variant: call.variant, slots, callbackNumber: settings.callbackNumber, isTest: call.mode === "test" });
     const res = await getEleven().outboundCall({ agentId, phoneNumberId, toNumber: call.dialedNumber, dynamicVariables: vars, idempotencyKey: call.idempotencyKey });
@@ -116,11 +125,24 @@ export async function dialReserved(r: Extract<Reserved, { ok: true }>, now: Date
     log("call.dialed", { callId: call.id, source: call.source, variant: call.variant, mode: call.mode, to: maskPhone(call.dialedNumber) });
     return { ok: true, callId: call.id };
   } catch (e) {
+    if (e instanceof ProviderNotConfigured) { await releaseReservation(r); return { ok: false, skipReason: "provider_not_configured" }; }
     log("call.dial_failed", { callId: call.id, err: (e as Error).message.slice(0, 100) });
     await advanceStatus(call.id, "ended", { endedAt: now, endedBy: "dial_error" }, db, now);
     await setOutcome(call.id, "failed", "twilio", now); await finalizeCall(call.id, now);
     return { ok: false, skipReason: "dial_failed" };
   }
+}
+
+/** Undo reserveCall when nothing was dialed because of our own configuration: no attempt used, no cooldown, same idempotency key usable next tick. */
+async function releaseReservation(r: Extract<Reserved, { ok: true }>) {
+  const { call, lead } = r;
+  log("call.not_configured", { callId: call.id, source: call.source });
+  await db.transaction(async (tx) => {
+    await tx.delete(schema.call).where(and(eq(schema.call.id, call.id), eq(schema.call.status, "queued"))); // nothing references a queued, never-dialed row
+    if (call.source === "campaign" || call.source === "call_now") await tx.update(schema.lead).set({ attempts: lead.attempts, lastCalledAt: lead.lastCalledAt, status: lead.status, nextCallAt: lead.nextCallAt }).where(eq(schema.lead.id, lead.id));
+    else await tx.update(schema.lead).set({ lastCalledAt: lead.lastCalledAt }).where(eq(schema.lead.id, lead.id));
+    if (call.campaignId) await tx.update(schema.campaignLead).set({ state: "pending", attemptNo: dsql`greatest(${schema.campaignLead.attemptNo} - 1, 0)` }).where(and(eq(schema.campaignLead.campaignId, call.campaignId), eq(schema.campaignLead.leadId, lead.id), eq(schema.campaignLead.state, "queued")));
+  });
 }
 
 export async function dialLead(p: ReserveParams): Promise<DialOutcome> {

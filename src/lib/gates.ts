@@ -5,7 +5,8 @@ import { formatInTimeZone } from "date-fns-tz";
 export type CallSource = "campaign" | "call_now" | "call_me" | "seed";
 export type SkipReason =
   | "kill_switch" | "no_test_numbers" | "dialer_disabled" | "outside_window" | "holiday" | "dnc" | "suppressed" | "no_consent"
-  | "lead_busy" | "max_attempts" | "cooldown" | "landline_script_a" | "no_quota" | "no_capacity" | "settings_unavailable";
+  | "lead_busy" | "max_attempts" | "cooldown" | "landline_script_a" | "no_quota" | "no_capacity" | "settings_unavailable"
+  | "provider_not_configured" | "no_callback_number";
 
 /** Gate numbers follow spec 4.1. */
 export const GATE = { killSwitch: 1, mode: 2, dialer: 3, window: 4, dnc: 5, suppressed: 6, consent: 7, leadBusy: 8, attempts: 9, landline: 10, capacity: 11 } as const;

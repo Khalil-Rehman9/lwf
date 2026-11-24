@@ -106,9 +106,9 @@ describe("send_sms_summary", () => {
     const lead = await mkLead(); const c = await mkCall(lead); const conv = c.elevenConversationId!;
     expect((await T("send_sms_summary", conv)).body).toMatchObject({ ok: false, error: "no_mobile" });
     await T("capture_mobile_number", conv, { number: "818-555-0987" });
-    const r = await T("send_sms_summary", conv); expect(r.body).toMatchObject({ ok: true, smsStatus: "logged_only" });
+    const r = await T("send_sms_summary", conv); expect(r.body).toMatchObject({ ok: true, smsStatus: "logged_only", textSent: false }); expect(String(r.body.message)).toMatch(/team will text them shortly/i); expect(String(r.body.message)).not.toMatch(/queued/i);
     const [sms] = await db.select().from(schema.sms); expect(sms.to).toBe(TEST_NUMBERS[0]); expect(sms.body).toContain("Reply STOP"); expect(sms.body).toContain("https://lwf.example/book");
-    expect(mockTwilio.sent).toHaveLength(0); expect(await callOf(c.id)).toMatchObject({ outcome: "text_sent", outcomeSource: "tool" });
+    expect(sms.status).toBe("logged_only"); expect(mockTwilio.sent).toHaveLength(0); expect(await callOf(c.id)).toMatchObject({ outcome: null, outcomeSource: null }); // nothing was sent: no text_sent
     const lb = await mkLead(); const cb = await mkCall(lb, { variant: "B" });
     expect((await T("send_sms_summary", cb.elevenConversationId!)).body).toMatchObject({ ok: false, error: "not_available" });
   });
@@ -116,7 +116,7 @@ describe("send_sms_summary", () => {
     await setSetting("t", "smsEnabled", true);
     const lead = await mkLead(); const c = await mkCall(lead, { dialedNumber: TEST_NUMBERS[1] }); const conv = c.elevenConversationId!;
     await T("capture_mobile_number", conv, { number: "818-555-0987" });
-    const r = await T("send_sms_summary", conv); expect(r.body).toMatchObject({ ok: true, smsStatus: "queued" });
+    const r = await T("send_sms_summary", conv); expect(r.body).toMatchObject({ ok: true, smsStatus: "queued", textSent: true }); expect(await callOf(c.id)).toMatchObject({ outcome: "text_sent", outcomeSource: "tool" });
     expect(mockTwilio.sent).toHaveLength(1); expect(mockTwilio.sent[0].to).toBe(TEST_NUMBERS[1]);
     await setSetting("t", "killSwitch", true);
     const l2 = await mkLead(); const c2 = await mkCall(l2); await T("capture_mobile_number", c2.elevenConversationId!, { number: "818-555-0986" });

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { jwtVerify } from "jose";
+import { env } from "@/lib/env";
 
 const COOKIE = "alex_session";
 // These check their own secret or signature inside the handler.
@@ -8,7 +9,7 @@ export const isPublic = (pathname: string) => PUBLIC_PREFIXES.some((p) => pathna
 
 async function valid(token: string | undefined) {
   if (!token) return false;
-  const secret = process.env.AUTH_SECRET ?? (process.env.NODE_ENV === "production" ? "" : "dev-only-secret-dev-only-secret-00");
+  const secret = env("AUTH_SECRET") ?? (process.env.NODE_ENV === "production" ? "" : "dev-only-secret-dev-only-secret-00");
   if (!secret) return false; // fail closed
   try { await jwtVerify(token, new TextEncoder().encode(secret)); return true; } catch { return false; }
 }

@@ -1,9 +1,10 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./schema";
+import { env } from "../lib/env";
 
 const g = globalThis as unknown as { __sql?: ReturnType<typeof postgres> };
-const url = process.env.DATABASE_URL ?? "postgres://postgres:lwf@localhost:54329/lwf_alex";
+const url = env("DATABASE_URL") ?? "postgres://postgres:lwf@localhost:54329/lwf_alex";
 export const sql = g.__sql ?? postgres(url, { max: 10, prepare: false });
 if (process.env.NODE_ENV !== "production") g.__sql = sql;
 export const db = drizzle(sql, { schema });

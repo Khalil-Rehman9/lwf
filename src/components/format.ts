@@ -19,6 +19,7 @@ export const OUTCOME_TONE: Record<string, Tone> = {
 };
 export const SKIP_LABEL: Record<string, string> = {
   dnc: "On DNC list", suppressed: "Suppressed", no_consent: "No consent", max_attempts: "Max attempts", landline_script_a: "Landline (script A)", campaign_stopped: "Campaign stopped",
+  provider_not_configured: "Voice provider is not configured (agent or phone number id missing)", no_callback_number: "Callback number (voicemail line) is not set",
 };
 export const skipText = (r: string) => SKIP_LABEL[r] ?? human(r);
 
