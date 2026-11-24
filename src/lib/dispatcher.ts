@@ -9,7 +9,7 @@ import { getEleven } from "./elevenlabs";
 import { buildDynamicVariables } from "@/agents/variables";
 import { can, ForbiddenError } from "./rbac";
 import type { Session } from "./auth";
-import { toE164 } from "./phone";
+import { toE164Test, isUsNumber } from "./phone";
 import { firstNamesFrom } from "./names";
 import { formatInTimeZone } from "date-fns-tz";
 import { PT } from "./time";
@@ -169,11 +169,13 @@ async function demoLead(kind: "call_me" | "seed", name: string, phone: string, c
   return l;
 }
 
-/** Call me: dials only the valid US number the user typed (never a placeholder). Obeys kill switch, mode, DNC, capacity. */
+/** Call me: dials only the valid number the user typed (US, or an allowed test country in TEST mode) (never a placeholder). Obeys kill switch, mode, DNC, capacity. */
 export async function callMe(s: Session, name: string, number: string, variant: "A" | "B", now = new Date()): Promise<DialOutcome> {
   need(s);
-  const e164 = toE164(number);
-  if (!e164) throw new InputError("enter a valid US phone number");
+  const e164 = toE164Test(number);
+  if (!e164) throw new InputError("enter a valid US phone number (or a valid number of an allowed test country, with country code)");
+  // Non-US numbers are a TEST-only convenience for the team. Never dial them when the app is effectively LIVE.
+  if (!isUsNumber(e164)) { let mode: "test" | "live" = "live"; try { mode = effectiveMode(await getSettings()); } catch { /* fail closed: treat as live */ } if (mode === "live") throw new InputError("non-US numbers can only be called in TEST mode"); }
   if (variant !== "A" && variant !== "B") throw new InputError("variant must be A or B");
   const lead = await demoLead("call_me", name.trim().slice(0, 80) || "Test caller", e164);
   return dialLead({ source: "call_me", leadId: lead.id, variant, actor: s.username, now, idempotencyKey: `call_me:${e164}:${variant}:${minuteBucket(now)}`, userNumber: e164 });

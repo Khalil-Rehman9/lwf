@@ -17,3 +17,5 @@
 15. **Test calls:** `call_me` calls can create real bookings in the shared calendar if the tester books; cancel them in the Calendar. Open for Vincent.
 16. **Reminders cron** is a counting stub (SMS reminders are Phase 3), so it is idempotent by construction.
 17. **Dev tooling:** TypeScript pinned to 5.9 (7.x broke next build/lint). ESLint `no-explicit-any` is disabled in five files that read untyped provider JSON.
+18. **Self-service password change** (`/account`, any role). Current password must verify; only failures count: 5 per user per 15 min (`pwchange:user:<id>`), success clears. Audit `user.password_change` stores a note only, never a password or hash.
+    - **Limitation:** JWTs are stateless, so other sessions of the same user stay valid until they expire (max 12 h). The caller gets a fresh cookie.

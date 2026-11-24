@@ -9,7 +9,7 @@ import { can, ForbiddenError, type Permission } from "./rbac";
 import { getSettings, setSetting, envFlags, type Settings } from "./settings";
 import { audit } from "./audit";
 import { smsReadiness } from "./sms";
-import { toE164 } from "./phone";
+import { toE164, toE164Test } from "./phone";
 import { maskPhone } from "./mask";
 import { addDnc } from "./dnc";
 import { InputError } from "./dispatcher";
@@ -80,8 +80,8 @@ export async function updateDialerSettings(s: Session, patch: DialerSettings) {
 
 export async function setTestNumbers(s: Session, numbers: string[]) {
   guard(s, "test_numbers");
-  const e164 = numbers.map((n) => toE164(n));
-  if (e164.some((n) => !n)) throw new InputError("every test number must be a valid US number");
+  const e164 = numbers.map((n) => toE164Test(n));
+  if (e164.some((n) => !n)) throw new InputError("every test number must be a valid US number or a valid number of an allowed test country (see TEST_DIAL_COUNTRIES)");
   const uniq = [...new Set(e164 as string[])];
   await setSetting(s.username, "testNumbers", uniq);
   return { count: uniq.length };

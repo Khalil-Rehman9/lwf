@@ -47,10 +47,10 @@ export function Rail({ items, username, role }: { items: NavItem[]; username: st
       </nav>
       <div className="mt-auto hidden pt-2 md:block">
         <LogoutButton />
-        <div className="mt-2 flex items-center gap-2.5 border-t border-border px-2 pt-3">
+        <Link href="/account" title="Account and password" aria-label="Account and password" className="mt-2 flex items-center gap-2.5 rounded-xl border-t border-border px-2 pt-3 hover:bg-hover hover:no-underline">
           <span className="flex h-9 w-9 flex-none items-center justify-center rounded-full border border-border bg-card text-[13px] font-bold">{username.slice(0, 1).toUpperCase()}</span>
           <div className="min-w-0"><b className="block truncate text-[13px]">{username}</b><span className="text-[11px] text-muted">{role}</span></div>
-        </div>
+        </Link>
       </div>
     </aside>
   );
@@ -91,7 +91,7 @@ export function ThemeToggle() {
 
 const TITLES: [string, string][] = [
   ["/calls/", "Call detail"], ["/leads/", "Lead detail"], ["/calls", "Calls"], ["/leads", "Leads"], ["/campaigns", "Campaigns"], ["/calendar", "Calendar"],
-  ["/dnc", "Do not call"], ["/settings", "Settings"], ["/health", "Health"], ["/qa", "QA"],
+  ["/dnc", "Do not call"], ["/account", "Account"], ["/settings", "Settings"], ["/health", "Health"], ["/qa", "QA"],
 ];
 export function Topbar({ username, role, mode, killSwitch, dialerOff }: { username: string; role: string; mode: "test" | "live"; killSwitch: boolean; dialerOff: boolean }) {
   const path = usePathname();
@@ -104,7 +104,7 @@ export function Topbar({ username, role, mode, killSwitch, dialerOff }: { userna
         {killSwitch && <Badge tone="warn" title="The kill switch is on: nothing dials or texts">Kill switch ON</Badge>}
         {dialerOff && <Badge tone="neutral" title="DIALER_ENABLED is off: campaigns are paused">Dialer off</Badge>}
         </div>
-      <div className="flex items-center gap-2"><span className="hidden text-xs text-muted sm:inline">{username} <span className="rounded-md bg-soft2 px-1.5 py-0.5 text-fg-secondary">{role}</span></span><ThemeToggle /><span className="md:hidden"><LogoutButton compact /></span></div>
+      <div className="flex items-center gap-2"><Link href="/account" title="Account and password" className="text-xs text-muted hover:text-fg hover:no-underline">{username} <span className="hidden rounded-md bg-soft2 px-1.5 py-0.5 text-fg-secondary sm:inline">{role}</span></Link><ThemeToggle /><span className="md:hidden"><LogoutButton compact /></span></div>
     </div>
   );
 }

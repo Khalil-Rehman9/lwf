@@ -15,3 +15,5 @@ Rules:
 - Default mode is TEST. LIVE needs DB mode=live AND `OUTBOUND_MODE=live`.
 - Work phase by phase. Finish a phase's acceptance checklist (typecheck, lint, tests) before starting the next.
 - Use subagents in `.claude/agents/` for focused work; use `/build-phase` command to start a phase.
+- Markdown files (README, `docs/*.md`, notes in `.claude/`): short and to the point. Main ideas only, bullets and tables over paragraphs, no filler or repeated explanations. `.claude/SPEC.md` is exempt (do not change it).
+- Never put real secrets, passwords or real homeowner data in any file that can be committed.

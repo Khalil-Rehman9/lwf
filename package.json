@@ -13,7 +13,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
-    "agents:sync": "tsx src/agents/sync.ts"
+    "agents:sync": "tsx src/agents/sync.ts",
+    "users:set-password": "tsx src/db/set-password.ts"
   },
   "dependencies": {
     "argon2": "^0.45.2",
