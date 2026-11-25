@@ -10,6 +10,8 @@ export interface TwilioClient {
   fetchCall(sid: string): Promise<CallInfo | null>;
   sendSms(r: { to: string; body: string; statusCallback: string; idempotencyKey: string }): Promise<SmsSendResult>;
   lookupLineType(e164: string): Promise<"cell" | "landline" | "unknown">;
+  /** Hang up a live call (Floor "End"). Twilio sends the usual status callback afterwards. */
+  endCall(sid: string): Promise<void>;
 }
 const authToken = () => env("TWILIO_AUTH_TOKEN") ?? "";
 
@@ -37,13 +39,16 @@ class RealTwilio implements TwilioClient {
   async lookupLineType(e164: string) {
     try { const r = await this.c.lookups.v2.phoneNumbers(e164).fetch({ fields: "line_type_intelligence" }); const t = (r.lineTypeIntelligence as { type?: string } | null)?.type; return t === "mobile" ? "cell" : t === "landline" ? "landline" : "unknown"; } catch { return "unknown"; }
   }
+  async endCall(sid: string) { await this.c.calls(sid).update({ status: "completed" }); }
 }
 export class MockTwilio implements TwilioClient {
-  calls = new Map<string, CallInfo>(); sent: { to: string; body: string; sid: string }[] = [];
-  reset() { this.calls.clear(); this.sent = []; }
+  calls = new Map<string, CallInfo>(); sent: { to: string; body: string; sid: string }[] = []; ended: string[] = [];
+  reset() { this.calls.clear(); this.sent = []; this.ended = []; }
   async fetchCall(sid: string) { return this.calls.get(sid) ?? null; }
   async sendSms(r: { to: string; body: string; idempotencyKey: string }): Promise<SmsSendResult> { const sid = `SMmock${sha256(r.idempotencyKey).slice(0, 16)}`; this.sent.push({ to: r.to, body: r.body, sid }); return { sid, status: "queued" }; }
   async lookupLineType(e164: string) { return Number(e164.slice(-1)) % 2 === 0 ? "cell" as const : "landline" as const; }
+  /** Records the hang-up; the reconciler then sees the call as completed (no webhook in mock mode). */
+  async endCall(sid: string) { this.ended.push(sid); this.calls.set(sid, { status: "completed", durationSec: this.calls.get(sid)?.durationSec ?? null }); }
 }
 export const mockTwilio = ((globalThis as any).__mockTwilio ??= new MockTwilio()) as MockTwilio;
 export function getTwilio(): TwilioClient {

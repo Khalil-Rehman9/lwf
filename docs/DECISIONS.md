@@ -47,3 +47,13 @@
     - Move booking (Call detail) offers open slots for the next 14 days. Re-fetch recording moved to the ⋯ menu.
     - Drawers render in a portal on `<body>` (the page-rise animation otherwise traps `position: fixed` inside the main panel).
     - Failed login: throttle check and password check run in parallel; one query checks both limits and one insert records the failure (was 2 queries + 2 locked transactions).
+24. **Reconnect redesign, phase 5 (Floor):**
+    - Read models in `src/lib/read-floor.ts`; `floorView` = old `floorSnapshot` payload + new blocks, so `/api/floor` only grew. Poll every 3 s (visible tab).
+    - Queue preview = dispatcher's query and order (due callbacks, then FIFO) + its lead-level gates (DNC, suppressed, consent in LIVE, busy, attempts/cooldown, landline + script A). Global gates only move the ETA: `start + position / maxConcurrent × avg call length (7 days, dial to hang-up; 90 s fallback)`; start = now or the next calling-hours opening; no ETA while kill switch / dialer off / paused. Try = `lead.attempts + 1`.
+    - Pause/Resume: new setting `dialerPaused` (key/value table, no migration). Stops the dispatcher only; Call now / Call me still work. Permission `campaign_manage` (admin, operator), audited via `setSetting`.
+    - End call: `calls_manage`, Twilio `calls(sid).update({status: "completed"})` (mock records it), `call.endedBy = "operator"`, audit `call.end`. The tile shows "Ending…" until the status webhook (or reconciler) ends the call. Calls without a Twilio SID yet cannot be ended.
+    - Listen in / Hand to Tal: shown disabled ("Not available yet"); need a provider spike. No live transcript: it only arrives after the call, so the live panel/drawer shows step + timer and says so.
+    - "Line n" = order of start among calls holding a line (DB has no line concept).
+    - System drawer: 5 items with the last signal time (no latency). Phone lines/Voice agent warn only when a call is live and neither Twilio nor ElevenLabs was heard for 10 min (ElevenLabs reports at call end). Calendar is internal (last booking); Lead sync = last upload.
+    - Callback drawer: 4 slot chips (quarter hour, 30 min apart, inside calling hours); Schedule sets `lead.status = callback, next_call_at` (`leads_manage`, audit `lead.callback`). Queued panel Skip sets `campaign_lead.state = skipped, skip_reason = manual` (`campaign_manage`, audit `campaign.skip_lead`); `/queue` can reuse `src/lib/floor-ops.ts`.
+    - New call drawer = the old "Test Reconnect on your phone" form (`callMeAction`): dials only the typed number; no homeowner search.
