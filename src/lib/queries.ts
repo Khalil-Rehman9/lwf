@@ -13,10 +13,12 @@ import { ptParts, ptToUtc, fmtPT } from "./time";
 import { smsReadiness } from "./sms";
 import { env as envVar } from "./env";
 import { qaFailed, QA_KEYS, type QaChecks } from "./qa";
+import { furthestStep, stepTimes, STEP_KEYS, STEP_LABELS } from "./steps";
+import { datePT, dayLabelPT, weekdayInitialPT } from "./format-pt";
 
 const REAL_LEAD = dsql`(${schema.lead.sourceFile} is null or ${schema.lead.sourceFile} not in ('call_me','seed'))`;
 const dayStartUtc = (now: Date) => ptToUtc(ptParts(now).date, "00:00");
-export const PROGRESS_STEPS = ["Opener", "Permission to text", "Number captured", "Text sent", "Booked with Tal"] as const;
+export const PROGRESS_STEPS = STEP_KEYS.map((k) => STEP_LABELS[k]);
 
 export async function floorSnapshot(s: Session, now = new Date()) {
   guard(s, "view");
@@ -31,9 +33,8 @@ export async function floorSnapshot(s: Session, now = new Date()) {
     .where(and(eq(schema.call.isSeeded, false), inArray(schema.call.status, ACTIVE_STATUSES))).orderBy(desc(schema.call.createdAt)).limit(50);
   const tools = live.length ? await db.select().from(schema.toolCall).where(inArray(schema.toolCall.callId, live.map((x) => x.c.id))) : [];
   const liveCards = live.map(({ c, l, cmp }) => {
-    const names = new Set(tools.filter((x) => x.callId === c.id && (x.result as { ok?: boolean } | null)?.ok === true && !(x.name === "send_sms_summary" && (x.result as { textSent?: boolean }).textSent === false)).map((x) => x.name)); // only tools that succeeded advance the progress bar; a text that was only logged (not sent) does not
     const elapsed = c.status === "in_progress" ? Math.max(0, Math.round((now.getTime() - (c.answeredAt ?? c.startedAt ?? c.createdAt).getTime()) / 1000)) : 0;
-    const step = names.has("book_appointment") ? 4 : names.has("send_sms_summary") ? 3 : names.has("capture_mobile_number") ? 2 : c.status === "in_progress" && elapsed > 15 ? 1 : 0;
+    const step = Math.max(0, furthestStep({ status: c.status }, tools.filter((x) => x.callId === c.id), [], elapsed)); // only tools that succeeded advance the bar (lib/steps.ts)
     const tr = Array.isArray(c.transcript) ? (c.transcript as { role: string; message: string }[]) : [];
     const lastAgent = [...tr].reverse().find((x) => x.role === "agent")?.message ?? null;
     return {
@@ -67,16 +68,52 @@ function callWhere(f: CallFilters): SQL | undefined {
     f.from ? gte(schema.call.createdAt, f.from) : undefined, f.to ? lte(schema.call.createdAt, f.to) : undefined, f.qaFail ? QA_FAIL : undefined,
   );
 }
+type QaDot = "pass" | "fail" | "none";
+/** QA as 4 dots in QA_KEYS order, for the table. "none" when there was no conversation to check. */
+export const qaDots = (q: QaChecks | null | undefined): QaDot[] => QA_KEYS.map((k) => (q?.[k] ? (q[k].pass ? "pass" : "fail") : "none"));
 const callRow = ({ c, l }: { c: typeof schema.call.$inferSelect; l: typeof schema.lead.$inferSelect }) => ({
   id: c.id, when: c.createdAt.toISOString(), whenPT: fmtPT(c.createdAt), homeowner: l.ownerNames, seeded: c.isSeeded, dialed: c.mode === "test" ? `${maskPhone(c.dialedNumber)} (test phone)` : maskPhone(c.dialedNumber),
-  variant: c.variant, lengthSec: c.durationSec, outcome: c.outcome, status: c.status, source: c.source, mode: c.mode, qaFail: qaFailed(c.qaChecks as QaChecks | null), hasRecording: !!c.recordingUrl,
+  variant: c.variant, lengthSec: c.durationSec, outcome: c.outcome, status: c.status, source: c.source, mode: c.mode, qaFail: qaFailed(c.qaChecks as QaChecks | null), qa: qaDots(c.qaChecks as QaChecks | null), hasRecording: !!c.recordingUrl,
 });
 export async function listCalls(s: Session, f: CallFilters = {}) {
   guard(s, "view");
   const size = Math.min(f.pageSize ?? 50, 200); const page = Math.max(1, f.page ?? 1);
   const rows = await db.select({ c: schema.call, l: schema.lead }).from(schema.call).innerJoin(schema.lead, eq(schema.lead.id, schema.call.leadId)).where(callWhere(f)).orderBy(desc(schema.call.createdAt)).limit(size).offset((page - 1) * size);
   const [tot] = await db.select({ n: count() }).from(schema.call).where(callWhere(f));
-  return { rows: rows.map(callRow), total: tot.n, page, pageSize: size };
+  const tools = rows.length ? await db.select({ callId: schema.toolCall.callId, name: schema.toolCall.name, result: schema.toolCall.result, at: schema.toolCall.at }).from(schema.toolCall).where(inArray(schema.toolCall.callId, rows.map((r) => r.c.id))) : [];
+  return {
+    rows: rows.map((r) => ({ ...callRow(r), furthestStep: furthestStep(r.c, tools.filter((t) => t.callId === r.c.id), turns(r.c.transcript)) })),
+    total: tot.n, page, pageSize: size,
+  };
+}
+const turns = (t: unknown) => (Array.isArray(t) ? (t as { role: string; message: string; timeInCallSecs?: number }[]) : []);
+
+/** Summary card for Calls: counts by outcome, calls/booked per PT day, booked rate by script, QA. Same filters as the table, minus outcome and QA (those are the chips). Defaults to the last 7 PT days. */
+export async function callsSummary(s: Session, f: CallFilters = {}, now = new Date(), days = 7) {
+  guard(s, "view");
+  const from = f.from ?? ptToUtc(datePT(now.getTime() - (days - 1) * 86_400_000), "00:00");
+  const where = callWhere({ ...f, from, outcome: undefined, qaFail: undefined });
+  const day = dsql<string>`to_char(${schema.call.createdAt} at time zone 'America/Los_Angeles', 'YYYY-MM-DD')`;
+  const booked = dsql<number>`count(*) filter (where ${schema.call.outcome} = 'booked')::int`;
+  const [byOutcome, byDay, byVariant, [qa]] = await Promise.all([
+    db.select({ outcome: schema.call.outcome, n: count() }).from(schema.call).where(where).groupBy(schema.call.outcome),
+    db.select({ day, calls: count(), booked }).from(schema.call).where(where).groupBy(day),
+    db.select({ variant: schema.call.variant, calls: count(), booked }).from(schema.call).where(where).groupBy(schema.call.variant),
+    db.select({ checked: dsql<number>`count(*) filter (where ${schema.call.qaChecks} is not null)::int`, failed: dsql<number>`count(*) filter (where ${QA_FAIL})::int` }).from(schema.call).where(where),
+  ]);
+  const outcomes: Record<string, number> = {}; let inProgress = 0;
+  for (const r of byOutcome) { if (r.outcome) outcomes[r.outcome] = r.n; else inProgress += r.n; }
+  const total = byOutcome.reduce((a, r) => a + r.n, 0);
+  const dayMap = new Map(byDay.map((r) => [r.day, r]));
+  const series: { date: string; label: string; initial: string; calls: number; booked: number }[] = [];
+  const end = f.to ?? now; const span = Math.max(1, Math.min(31, Math.round((end.getTime() - from.getTime()) / 86_400_000) + 1));
+  for (let i = span - 1; i >= 0; i--) {
+    const t = end.getTime() - i * 86_400_000; const date = datePT(t); const r = dayMap.get(date);
+    if (series.some((x) => x.date === date)) continue;
+    series.push({ date, label: dayLabelPT(t, now), initial: weekdayInitialPT(t), calls: r?.calls ?? 0, booked: r?.booked ?? 0 });
+  }
+  const variants = (["A", "B"] as const).map((v) => { const r = byVariant.find((x) => x.variant === v); const calls = r?.calls ?? 0; const b = r?.booked ?? 0; return { variant: v, calls, booked: b, rate: calls ? Math.round((b / calls) * 100) : null }; });
+  return { from: from.toISOString(), to: end.toISOString(), total, inProgress, outcomes, days: series, variants, qa: { checked: qa.checked, failed: qa.failed, passed: qa.checked - qa.failed } };
 }
 const csvSafe = (v: unknown) => { const t = v == null ? "" : String(v); return /^[=+\-@\t\r]/.test(t) ? `'${t}` : t; };
 export async function callsCsv(s: Session, f: CallFilters = {}): Promise<string> {
@@ -97,8 +134,10 @@ export async function getCallDetail(s: Session, id: string) {
     c.agentVersionId ? db.select().from(schema.agentVersion).where(eq(schema.agentVersion.id, c.agentVersionId)) : Promise.resolve([]),
   ]);
   const transcript = (Array.isArray(c.transcript) ? (c.transcript as { role: string; message: string; timeInCallSecs?: number }[]) : []).map((t) => ({ ...t, message: maskPhonesInText(t.message) }));
+  const tr = turns(c.transcript);
+  const toolRows = tools.map((t) => ({ name: t.name, result: t.result, at: t.at }));
   return {
-    ...callRow(r), meta: { startedAt: c.startedAt?.toISOString() ?? null, answeredAt: c.answeredAt?.toISOString() ?? null, endedAt: c.endedAt?.toISOString() ?? null, outcomeSource: c.outcomeSource, endedBy: c.endedBy, agentVersion: ver[0] ? `${ver[0].variant} ${ver[0].version}` : null, promptHash: ver[0]?.promptHash ?? null },
+    ...callRow(r), furthestStep: furthestStep(c, toolRows, tr), steps: stepTimes(c, toolRows, tr), meta: { startedAt: c.startedAt?.toISOString() ?? null, answeredAt: c.answeredAt?.toISOString() ?? null, endedAt: c.endedAt?.toISOString() ?? null, outcomeSource: c.outcomeSource, endedBy: c.endedBy, agentVersion: ver[0] ? `${ver[0].variant} ${ver[0].version}` : null, promptHash: ver[0]?.promptHash ?? null },
     recordingUrl: c.recordingUrl,
     lead: { id: l.id, name: l.ownerNames, address: l.address, city: l.city, zip: l.zip, avm: l.avm, equity: l.equity, ltv: l.ltv, firstRate: l.firstRate, lender: l.lender, phone: maskPhone(l.phoneE164) },
     dialedLabel: c.mode === "test" ? "test phone" : "lead phone", transcript, analysis: maskDeep(c.analysis ?? null), qaChecks: maskDeep(c.qaChecks ?? null),

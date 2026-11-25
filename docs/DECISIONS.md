@@ -27,3 +27,9 @@
     - Tokens `--rc-*` (`src/styles/tokens.css`); legacy CSS vars map onto them until each page is redesigned.
     - Bell shows no unread dot (no notification feed yet). Help & support is a placeholder. Preferences/Notifications in the account menu are disabled.
     - `/queue` is an interim page (pending count only) until phase 4. Floor "Test Reconnect on your phone" card stays until phase 5.
+21. **Reconnect redesign, phase 2 (shared components):**
+    - UI kit in `src/components/rc/`; internal demo page `/ui-kit` (any signed-in role, not in the sidebar, made-up data only). `/api/ui-kit/tone` serves a synthetic WAV for the player demo.
+    - Drawers and side panels live in the URL (`?panel=<name>&id=<id>`, `src/lib/panel-url.ts`), so Back closes them and links can be shared.
+    - `furthest_step` and step times are computed on read (`src/lib/steps.ts`), no new column: no migration to run before deploy. Revisit if the campaign funnel (phase 7) needs it in SQL.
+    - Permission step time is an estimate (homeowner "yes" after the agent asks to text, else 10 s before the number); the player marks it with `~`.
+    - Waveform peaks are decoded in the browser only after the user presses play or seeks; before that a stable placeholder shape is shown.

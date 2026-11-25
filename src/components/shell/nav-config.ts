@@ -8,7 +8,7 @@ const CRUMBS: [string, string, string][] = [
   ["/calls/", "Calls", "Call"], ["/calls", "Operate", "Calls"], ["/calendar", "Operate", "Calendar"],
   ["/leads/", "Leads", "Lead"], ["/leads", "Pipeline", "Leads"], ["/queue", "Pipeline", "Calls to make"],
   ["/campaigns/", "Campaigns", "Campaign"], ["/campaigns", "Pipeline", "Campaigns"], ["/dnc", "Compliance", "Do not call"],
-  ["/health", "Monitor", "Health"], ["/qa", "Monitor", "QA checks"], ["/settings", "Settings", "Settings"], ["/account", "Account", "Profile"],
+  ["/health", "Monitor", "Health"], ["/qa", "Monitor", "QA checks"], ["/settings", "Settings", "Settings"], ["/account", "Account", "Profile"], ["/ui-kit", "Settings", "UI kit"],
 ];
 export function crumbsFor(path: string): [string, string] {
   if (path === "/") return ["Operate", "Floor"];
