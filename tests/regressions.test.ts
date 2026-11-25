@@ -9,7 +9,7 @@ import { runTool } from "@/lib/agent-tools";
 import { floorSnapshot, healthView } from "@/lib/queries";
 import { claimEvent, handleTwilioSms } from "@/lib/webhooks";
 import { setSetting } from "@/lib/settings";
-import { mockEleven, RealEleven, buildAgentPayload, type ConversationData } from "@/lib/elevenlabs";
+import { mockEleven, RealEleven, ElevenHttpError, buildAgentPayload, type ConversationData } from "@/lib/elevenlabs";
 import { mockTwilio } from "@/lib/twilio";
 import { env } from "@/lib/env";
 import { DATA_COLLECTION, loadScript, syncAgents } from "@/agents/sync";
@@ -227,5 +227,74 @@ describe("LIVE dial needs the voicemail callback number", () => {
     process.env.OUTBOUND_MODE = "live"; await setSetting("t", "mode", "live"); await setSetting("t", "callbackNumber", "");
     await mkLead(); await createCampaign(op, { name: "live-empty", variantMode: "A", start: true, cellOnly: false });
     expect(await runDispatch(NOW)).toMatchObject({ dialed: 0, blocked: "no_callback_number" }); expect(mockEleven.dials).toHaveLength(0);
+  });
+});
+
+describe("seed simulation on the current ElevenLabs API", () => {
+  const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
+  const VARS = { homeowner_first_name: "Sam", is_test: true };
+  const setup = (handler: (m: string, p: string, body: any) => Response) => {
+    const calls: { method: string; path: string; body: any }[] = [];
+    vi.stubGlobal("fetch", async (u: string, init: RequestInit) => {
+      const c = { method: init.method!, path: u.replace("https://api.elevenlabs.io", ""), body: init.body ? JSON.parse(String(init.body)) : undefined };
+      calls.push(c); return handler(c.method, c.path, c.body);
+    });
+    return calls;
+  };
+  const run = (status: string, extra: Record<string, unknown> = {}) => json({ id: "inv1", test_runs: [{ test_run_id: "trun_1", test_id: "t1", status, condition_result: { result: status === "passed" ? "success" : "failure", rationale: { summary: "ok" } },
+    agent_responses: [{ role: "agent", message: "Hi Sam", time_in_call_secs: 1 }, { role: "user", message: "Hello", time_in_call_secs: 6 }], ...extra }] });
+  const fast = { pollIntervalMs: 1, simTimeoutMs: 500 };
+
+  it("creates the test once, runs it, polls until done and maps the run", async () => {
+    let polls = 0;
+    const calls = setup((m, p) => {
+      if (m === "GET" && p.startsWith("/v1/convai/agent-testing?")) return json({ tests: [], has_more: false });
+      if (m === "POST" && p === "/v1/convai/agent-testing/create") return json({ id: "t1" });
+      if (m === "POST" && p.endsWith("/run-tests")) return json({ id: "inv1", test_runs: [] });
+      return run(++polls < 2 ? "pending" : "passed");
+    });
+    const r = await new RealEleven("k", fast).simulateConversation("agent_1", "busy", VARS);
+    expect(calls.map((c) => `${c.method} ${c.path.split("?")[0]}`)).toEqual(["GET /v1/convai/agent-testing", "POST /v1/convai/agent-testing/create", "POST /v1/convai/agents/agent_1/run-tests", "GET /v1/convai/test-invocations/inv1", "GET /v1/convai/test-invocations/inv1"]);
+    expect(calls[0].path).toContain("search=alex-seed-busy");
+    expect(calls[1].body).toMatchObject({ name: "alex-seed-busy", type: "simulation", dynamic_variables: VARS, tool_mock_config: { mocking_strategy: "all" } });
+    expect(calls[1].body.success_conditions).toHaveLength(1); expect(calls[1].body.simulation_scenario).toMatch(/after 5/);
+    expect(calls[2].body).toEqual({ tests: [{ test_id: "t1" }], name: "alex-seed-busy" });
+    expect(r).toMatchObject({ conversationId: "sim_trun_1", status: "done", durationSec: 6, analysis: { call_successful: "success", data_collection_results: { outcome: { value: "callback" } } } });
+    expect(r.transcript.map((t) => t.role)).toEqual(["agent", "user"]);
+  });
+  it("reuses an existing test by name (update, no second create) and gives no outcome when the evaluation fails", async () => {
+    const calls = setup((m, p) => {
+      if (m === "GET" && p.startsWith("/v1/convai/agent-testing?")) return json({ tests: [{ id: "t1", name: "alex-seed-warm", type: "simulation" }, { id: "x", name: "alex-seed-warm-old", type: "simulation" }] });
+      if (m === "PUT") return json({ id: "t1" });
+      if (m === "POST") return json({ id: "inv1", test_runs: [] });
+      return run("failed");
+    });
+    const r = await new RealEleven("k", fast).simulateConversation("agent_1", "warm", VARS);
+    expect(calls.map((c) => `${c.method} ${c.path.split("?")[0]}`).slice(0, 3)).toEqual(["GET /v1/convai/agent-testing", "PUT /v1/convai/agent-testing/t1", "POST /v1/convai/agents/agent_1/run-tests"]);
+    expect(calls.some((c) => c.path.endsWith("/create"))).toBe(false);
+    expect(r.analysis).toMatchObject({ call_successful: "failure" }); expect(r.analysis).not.toHaveProperty("data_collection_results");
+  });
+  it("times out when the run stays pending", async () => {
+    setup((m, p) => (m === "GET" && p.startsWith("/v1/convai/agent-testing?") ? json({ tests: [{ id: "t1", name: "alex-seed-warm" }] }) : m === "GET" ? run("pending") : json({ id: "inv1" })));
+    await expect(new RealEleven("k", { pollIntervalMs: 5, simTimeoutMs: 30 }).simulateConversation("agent_1", "warm", VARS)).rejects.toThrow(/timed out/);
+  });
+  it("a 4xx is final: 410 on run-tests and 404 while polling are not retried, with a short message", async () => {
+    let n = 0;
+    setup((m, p) => { n++; return m === "GET" && p.startsWith("/v1/convai/agent-testing?") ? json({ tests: [{ id: "t1", name: "alex-seed-warm" }] }) : m === "PUT" ? json({}) : json({ detail: { code: "endpoint_sunset", message: "secret-ish text" } }, 410); });
+    const err = await new RealEleven("k", fast).simulateConversation("agent_1", "warm", VARS).catch((e) => e);
+    expect(err).toBeInstanceOf(ElevenHttpError); expect(err.status).toBe(410); expect(err.message).toMatch(/410 \(endpoint removed\)/); expect(err.message).not.toContain("secret-ish"); expect(n).toBe(3);
+    n = 0;
+    setup((m, p) => { n++; return m === "GET" && p.startsWith("/v1/convai/agent-testing?") ? json({ tests: [{ id: "t1", name: "alex-seed-warm" }] }) : m === "POST" ? json({ id: "inv1" }) : m === "PUT" ? json({}) : json({}, 404); });
+    await expect(new RealEleven("k", fast).simulateConversation("agent_1", "warm", VARS)).rejects.toThrow(/404/); expect(n).toBe(4);
+  });
+  it("keeps polling through a transient 5xx", async () => {
+    let g = 0;
+    setup((m, p) => (m === "GET" && p.startsWith("/v1/convai/agent-testing?") ? json({ tests: [{ id: "t1", name: "alex-seed-warm" }] }) : m === "PUT" ? json({}) : m === "POST" ? json({ id: "inv1" }) : ++g === 1 ? json({}, 503) : run("passed")));
+    expect((await new RealEleven("k", fast).simulateConversation("agent_1", "warm", VARS)).status).toBe("done");
+  });
+  it("mock mimics the flow: one reusable test per persona", async () => {
+    mockEleven.reset();
+    await mockEleven.simulateConversation("a", "warm", {}); await mockEleven.simulateConversation("a", "warm", {});
+    expect([...mockEleven.simTests]).toEqual(["alex-seed-warm"]); expect(mockEleven.simRuns).toBe(2);
   });
 });

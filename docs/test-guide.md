@@ -88,6 +88,7 @@ Form Current / New / Confirm; mở từ chip user ở thanh trái; mọi vai tr�
 | S1 | Settings, chạy 4 persona (warm, busy, hostile, voicemail) với Script A và B | Mỗi lần là một cuộc mô phỏng, không dùng đường dây |
 | S2 | Calls, bật include seeded | Có 8 call nhãn Seeded, có transcript và QA |
 | S3 | Chạy lại trong cùng phút | Không tạo trùng |
+| S4 | (Live, tốn quota) Chạy 1 persona với key thật | Xong trong ~50 s; test `alex-seed-<persona>` được dùng lại, không tạo thêm test mới |
 
 ### Import leads
 

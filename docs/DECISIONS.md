@@ -19,3 +19,5 @@
 17. **Dev tooling:** TypeScript pinned to 5.9 (7.x broke next build/lint). ESLint `no-explicit-any` is disabled in five files that read untyped provider JSON.
 18. **Self-service password change** (`/account`, any role). Current password must verify; only failures count: 5 per user per 15 min (`pwchange:user:<id>`), success clears. Audit `user.password_change` stores a note only, never a password or hash.
     - **Limitation:** JWTs are stateless, so other sessions of the same user stay valid until they expire (max 12 h). The caller gets a fresh cookie.
+19. **Demo seeds** moved off the removed `simulate-conversation` (HTTP 410 since 2026-10-31) to simulation tests: one reusable `alex-seed-<persona>` test (find by name, PUT current variables), `run-tests`, poll `test-invocations/{id}` (45 s cap under the 60 s function limit; timeout marks the seed failed). Tools are mocked.
+    - **Limitation:** a run has no conversation id or analysis, so the id is `sim_<test_run_id>` and the outcome comes from the persona when the evaluation succeeds.

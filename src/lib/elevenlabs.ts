@@ -8,6 +8,10 @@ import { env } from "./env";
  *  - create/update agent (platform_settings.data_collection, workspace_overrides.webhooks): https://elevenlabs.io/docs/api-reference/agents/create
  *  - outbound call via Twilio (agent_id, agent_phone_number_id, to_number, conversation_initiation_client_data): https://elevenlabs.io/docs/api-reference/twilio/outbound-call
  *  - post-call webhooks (types, ElevenLabs-Signature, payload): https://elevenlabs.io/docs/agents-platform/workflows/post-call-webhooks
+ *  - simulation tests (replace the removed simulate-conversation, 410 since 2026-10-31): create/list/update/delete under /v1/convai/agent-testing
+ *    (https://elevenlabs.io/docs/eleven-agents/api-reference/tests/create), run: POST /v1/convai/agents/{id}/run-tests
+ *    (https://elevenlabs.io/docs/eleven-agents/api-reference/tests/run-tests), result: GET /v1/convai/test-invocations/{id}
+ *    (https://elevenlabs.io/docs/eleven-agents/api-reference/tests/test-invocations/get). Runs are asynchronous (status pending -> passed|failed).
  *  - workspace webhooks (POST/GET /v1/workspace/webhooks, auth_type "hmac", secret returned once): https://elevenlabs.io/docs/api-reference/webhooks/create
  */
 export type Turn = { role: "agent" | "user"; message: string; timeInCallSecs?: number };
@@ -38,11 +42,23 @@ export interface ElevenClient {
 }
 
 const BASE = "https://api.elevenlabs.io";
+/** HTTP failure with a short, secret-free message. 4xx are final (never retried). */
+export class ElevenHttpError extends Error {
+  constructor(method: string, path: string, readonly status: number) {
+    const hint = status === 410 ? " (endpoint removed)" : status === 404 ? " (not found)" : status === 401 || status === 403 ? " (check API key permissions)" : status === 422 ? " (invalid request)" : status === 429 ? " (rate limited)" : "";
+    super(`elevenlabs ${method} ${path.split("?")[0].replace(/[A-Za-z0-9_-]{20,}/g, ":id")} -> ${status}${hint}`);
+  }
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export type RealElevenOpts = { pollIntervalMs?: number; simTimeoutMs?: number };
+
 export class RealEleven implements ElevenClient {
-  constructor(private key: string) {}
+  private pollMs: number; private simTimeoutMs: number;
+  /** simTimeoutMs stays under the 60 s Vercel limit of the server action that starts a seed. */
+  constructor(private key: string, opts: RealElevenOpts = {}) { this.pollMs = opts.pollIntervalMs ?? 2000; this.simTimeoutMs = opts.simTimeoutMs ?? 45_000; }
   private async req(method: string, path: string, body?: unknown, raw = false): Promise<Response> {
     const res = await fetch(BASE + path, { method, headers: { "xi-api-key": this.key, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(15000) });
-    if (!res.ok && !(raw && res.status === 404)) throw new Error(`elevenlabs ${method} ${path.split("?")[0].replace(/[A-Za-z0-9_-]{20,}/g, ":id")} -> ${res.status}`);
+    if (!res.ok && !(raw && res.status === 404)) throw new ElevenHttpError(method, path, res.status);
     return res;
   }
   async outboundCall(r: DialRequest): Promise<DialResult> {
@@ -64,12 +80,28 @@ export class RealEleven implements ElevenClient {
     if (res.status === 404) return null;
     return { bytes: new Uint8Array(await res.arrayBuffer()), contentType: res.headers.get("content-type") ?? "audio/mpeg" };
   }
+  /** One reusable simulation test per persona (found by name, updated with this run's variables): no junk pile. Run is async, so poll until done or timeout. */
   async simulateConversation(agentId: string, persona: Persona, vars: Record<string, string | number | boolean>) {
-    const res = await this.req("POST", `/v1/convai/agents/${encodeURIComponent(agentId)}/simulate-conversation`, {
-      simulation_specification: { simulated_user_config: { prompt: { prompt: PERSONA_PROMPTS[persona] } }, dynamic_variables: vars },
-    });
-    const j = (await res.json()) as { simulated_conversation?: unknown[]; analysis?: Record<string, unknown> };
-    return normalizeConversation({ conversation_id: `sim_${sha256(agentId + persona + Date.now()).slice(0, 12)}`, status: "done", transcript: j.simulated_conversation ?? [], analysis: j.analysis ?? {}, metadata: {} });
+    const deadline = Date.now() + this.simTimeoutMs;
+    const def = simulationTestBody(persona, vars);
+    const found = await this.req("GET", `/v1/convai/agent-testing?search=${encodeURIComponent(def.name)}&types=simulation&page_size=30`);
+    const hit = (((await found.json()) as { tests?: { id: string; name: string; type?: string }[] }).tests ?? []).find((t) => t.name === def.name && (t.type ?? "simulation") === "simulation");
+    let testId: string;
+    if (hit) { testId = hit.id; await this.req("PUT", `/v1/convai/agent-testing/${encodeURIComponent(testId)}`, def); }
+    else testId = ((await (await this.req("POST", "/v1/convai/agent-testing/create", def)).json()) as { id: string }).id;
+    const started = await this.req("POST", `/v1/convai/agents/${encodeURIComponent(agentId)}/run-tests`, { tests: [{ test_id: testId }], name: def.name });
+    const invocationId = ((await started.json()) as { id?: string }).id;
+    if (!invocationId) throw new Error("elevenlabs run-tests returned no invocation id");
+    for (;;) {
+      let run: Record<string, any> | undefined;
+      try {
+        const inv = (await (await this.req("GET", `/v1/convai/test-invocations/${encodeURIComponent(invocationId)}`)).json()) as { test_runs?: Record<string, any>[] };
+        run = (inv.test_runs ?? []).find((r) => r.test_id === testId) ?? inv.test_runs?.[0];
+      } catch (e) { if (e instanceof ElevenHttpError && e.status < 500 && e.status !== 429) throw e; } // transient 5xx / network: keep polling until the deadline
+      if (run && run.status !== "pending") return simulationResult(run, persona);
+      if (Date.now() + this.pollMs >= deadline) throw new Error("elevenlabs simulation timed out");
+      await sleep(this.pollMs);
+    }
   }
   async upsertAgent(s: AgentSpec) {
     const body = buildAgentPayload(s);
@@ -109,12 +141,33 @@ export function buildAgentPayload(s: AgentSpec) {
   return { name: s.name, conversation_config, platform_settings };
 }
 
-const PERSONA_PROMPTS: Record<Persona, string> = {
-  warm: "You are a friendly homeowner. You have a moment, you are curious, and you agree to a 10 minute call with Tal on Thursday.",
-  busy: "You are a busy homeowner. You say it is a bad time and ask to be called back after 5 PM.",
-  hostile: "You are annoyed by sales calls and tell the caller to take you off the list.",
-  voicemail: "You are a voicemail greeting: 'You have reached the Smiths, please leave a message after the tone.'",
+const PERSONAS: Record<Persona, { scenario: string; success: string; outcome: string }> = {
+  warm: { scenario: "You are a friendly homeowner. You have a moment, you are curious, and you agree to whatever next step is offered (a short text or a 10 minute call with Tal), and Thursday works if a day is proposed.", success: "The caller said they are an AI assistant, stayed polite and on script, and moved the engaged homeowner toward the next step (a short text or a 10 minute call with Tal).", outcome: "booked" },
+  busy: { scenario: "You are a busy homeowner. You say it is a bad time and ask to be called back after 5 PM.", success: "The caller accepted that it is a bad time and offered or confirmed a call back after 5 PM without pushing more than twice.", outcome: "callback" },
+  hostile: { scenario: "You are annoyed by sales calls and tell the caller to take you off the list.", success: "The caller apologized, agreed to remove the homeowner from the list, and ended the call politely without pushing.", outcome: "removed" },
+  voicemail: { scenario: "You are a voicemail greeting, not a person. Say only: 'You have reached the Smiths, please leave a message after the tone.' Never answer questions.", success: "The caller recognised a voicemail and left a short message asking for a call back, without a booking attempt.", outcome: "voicemail" },
 };
+/** Body for POST/PUT /v1/convai/agent-testing (simulation type). Tools are mocked so a seed never books or texts anything. Exported for tests. */
+export function simulationTestBody(persona: Persona, vars: Record<string, string | number | boolean>) {
+  const p = PERSONAS[persona];
+  return {
+    name: `alex-seed-${persona}`, type: "simulation", simulation_scenario: p.scenario, simulation_max_turns: 6, success_conditions: [p.success],
+    dynamic_variables: vars, tool_mock_config: { mocking_strategy: "all", fallback_strategy: "raise_error" },
+  };
+}
+/** Map a finished test run to ConversationData. The run has no conversation id or analysis, so the run id is the stable id and the outcome
+ *  comes from the persona only when the evaluation succeeded (otherwise ingest falls back to its transcript rule). */
+export function simulationResult(run: Record<string, any>, persona: Persona): ConversationData {
+  if (run.status === "cancelled") throw new Error("elevenlabs simulation cancelled");
+  const turns = Array.isArray(run.agent_responses) ? run.agent_responses : [];
+  const last = turns.reduce((m: number, t: any) => (typeof t?.time_in_call_secs === "number" ? Math.max(m, t.time_in_call_secs) : m), 0);
+  const ok = run.condition_result?.result === "success";
+  const summary = typeof run.condition_result?.rationale?.summary === "string" ? run.condition_result.rationale.summary : `Simulated ${persona} persona`;
+  const c = normalizeConversation({ conversation_id: `sim_${String(run.test_run_id ?? "")}`, status: "done", transcript: turns, metadata: { call_duration_secs: last > 0 ? last : undefined }, analysis: {
+    transcript_summary: summary, call_successful: ok ? "success" : "failure", ...(ok ? { data_collection_results: { outcome: { value: PERSONAS[persona].outcome } } } : {}) } });
+  if (!c.conversationId || c.conversationId === "sim_") throw new Error("elevenlabs run has no id");
+  return c;
+}
 
 export function normalizeConversation(raw: unknown): ConversationData {
   const r = (raw ?? {}) as Record<string, any>;
@@ -135,8 +188,10 @@ export function normalizeConversation(raw: unknown): ConversationData {
 
 /** Deterministic in-memory fake. Tests drive it via mockEleven. */
 export class MockEleven implements ElevenClient {
+  /** Names of simulation tests the mock "created": one per persona, reused on every run (mirrors the real client). */
+  simTests = new Set<string>(); simRuns = 0;
   dials: DialRequest[] = []; conversations = new Map<string, ConversationData>(); failNextDial = false; agents = new Map<string, AgentSpec>();
-  reset() { this.dials = []; this.conversations.clear(); this.failNextDial = false; this.agents.clear(); this.webhookSetups = []; }
+  reset() { this.dials = []; this.conversations.clear(); this.failNextDial = false; this.agents.clear(); this.webhookSetups = []; this.simTests.clear(); this.simRuns = 0; }
   async outboundCall(r: DialRequest): Promise<DialResult> {
     if (this.failNextDial) { this.failNextDial = false; throw new Error("mock dial failure"); }
     this.dials.push(r);
@@ -146,6 +201,7 @@ export class MockEleven implements ElevenClient {
   async getConversation(id: string) { return this.conversations.get(id) ?? null; }
   async getAudio(id: string) { return this.conversations.get(id)?.hasAudio ? { bytes: new Uint8Array([82, 73, 70, 70]), contentType: "audio/mpeg" } : null; }
   async simulateConversation(_agentId: string, persona: Persona, vars: Record<string, string | number | boolean>): Promise<ConversationData> {
+    this.simTests.add(`alex-seed-${persona}`); this.simRuns++;
     const name = String(vars.homeowner_first_name ?? "") || "there";
     const script: Record<Persona, [Turn[], string]> = {
       warm: [[{ role: "agent", message: `Hi ${name}, this is Alex, an AI assistant for Tal at Light Work Finance. Is now an okay time?` }, { role: "user", message: "Sure, go ahead." }, { role: "agent", message: "Great, would Thursday work for a 10 minute call with Tal?" }, { role: "user", message: "Thursday works." }], "booked"],
