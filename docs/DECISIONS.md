@@ -89,3 +89,11 @@
     - Health: heartbeat (48 half hours), last 10 cron runs, next-run countdown from `vercel.json` intervals, hourly errors are computed on read. Audit log moved into Health `#audit` with category chips (Settings, Campaigns, Do not call, Users, Agent) and CSV (admin only).
     - QA: range Last 7 / 30 days / All (default 7 days); "All 4 pass" trend is per PT day.
     - Account: "Password changed" = the caller's own latest `user.password_change` audit row. Password rules/strength are a shared pure module (`lib/password-rules.ts`); server limits unchanged.
+
+28. **Reconnect redesign, phase 9 (polish) and merge of phases 5–8:**
+    - Floor Skip reuses Calls to make Skip (`skipCampaignLead`, reason `manual_skip`). Floor queue tiles and /queue still use separate read models (`queuePreview`, `read-queue.ts`); merge later.
+    - New permission `booking_call_number` (admin, operator, viewer): Tal can call a booked homeowner from /tal; audited with the masked number. `show_numbers` unchanged.
+    - App `loading.tsx`, `error.tsx` (no stack or data shown), root `not-found.tsx`. Pages that call `notFound()` after streaming return 200 with the 404 view.
+    - Contrast: `--rc-text-faint` #8A8780 → #726F68 (4.5:1 on canvas). Table scroll areas are focusable regions; sidebar search has a focus ring. axe WCAG 2 AA clean on 16 screens.
+    - Sidebar starts collapsed under 1100 px when no saved choice; header clock hidden under 1024 px.
+    - `e2e/smoke.py` covers every screen incl. /queue, /calendar/availability, /tal, /account, 404.

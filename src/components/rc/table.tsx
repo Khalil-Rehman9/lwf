@@ -6,7 +6,8 @@ import { buttonClass } from "./button";
 export function DataTable({ children, label, footer, className = "" }: { children: ReactNode; label: string; footer?: ReactNode; className?: string }) {
   return (
     <div className={`min-w-0 overflow-hidden rounded-rc-card border border-rc-border bg-rc-surface ${className}`}>
-      <div className="overflow-x-auto">
+      {/* Focusable so keyboard users can scroll a wide table (WCAG scrollable-region-focusable). */}
+      <div tabIndex={0} role="region" aria-label={`${label}, scrollable`} className="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-rc-ink">
         <table aria-label={label} className="w-full border-collapse text-sm [&_tbody_tr]:animate-[rc-rise_.3s_var(--rc-ease-enter)_both] [&_tbody_tr:nth-child(2)]:[animation-delay:35ms] [&_tbody_tr:nth-child(3)]:[animation-delay:70ms] [&_tbody_tr:nth-child(4)]:[animation-delay:105ms] [&_tbody_tr:nth-child(5)]:[animation-delay:140ms] [&_tbody_tr:nth-child(6)]:[animation-delay:175ms] [&_tbody_tr:nth-child(7)]:[animation-delay:210ms] [&_tbody_tr:nth-child(8)]:[animation-delay:245ms] [&_tbody_tr:nth-child(9)]:[animation-delay:280ms] [&_tbody_tr:nth-child(n+10)]:[animation-delay:315ms]">
           {children}
         </table>

@@ -47,7 +47,7 @@ export default async function TalPage({ searchParams }: { searchParams: Promise<
 
         <div className="mt-4 flex items-end gap-3">
           <div className="min-w-0 flex-1"><div className="rc-label">Tal&apos;s calls · PT</div><h1 className="m-0 text-[28px] font-semibold leading-tight tracking-[-0.01em]">{title}</h1></div>
-          <Link href={list ? q({ view: null }) : q({ view: "list", d: null })} aria-pressed={list} className="inline-flex h-9 items-center rounded-full border border-rc-border bg-rc-surface px-3.5 text-sm font-medium text-rc-text no-underline hover:bg-rc-canvas hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rc-ink">{list ? "Day" : "List"}</Link>
+          <Link href={list ? q({ view: null }) : q({ view: "list", d: null })} className="inline-flex h-9 items-center rounded-full border border-rc-border bg-rc-surface px-3.5 text-sm font-medium text-rc-text no-underline hover:bg-rc-canvas hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rc-ink">{list ? "Day" : "List"}</Link>
         </div>
 
         {!list && wk && (
