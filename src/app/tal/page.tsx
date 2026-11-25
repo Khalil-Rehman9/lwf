@@ -16,7 +16,7 @@ export const metadata = { title: "Tal's calls · Reconnect" };
 type SP = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
-/** Tal mobile (390px first): week strip, the day's bookings, bottom sheet per booking. Every role can view; full numbers only through the logged Call button (show_numbers). */
+/** Tal mobile (390px first): week strip, the day's bookings, bottom sheet per booking. Every role can view; full numbers only through the logged Call button (booking_call_number). */
 export default async function TalPage({ searchParams }: { searchParams: Promise<SP> }) {
   const s = await getSession(); if (!s) redirect("/login?next=/tal");
   const sp = await searchParams; const now = new Date(); const today = ptParts(now).date;
@@ -112,7 +112,7 @@ export default async function TalPage({ searchParams }: { searchParams: Promise<
               <div key={k} className="rounded-[12px] border border-rc-border px-2 py-2.5 text-center"><dt className="rc-label">{k}</dt><dd className="rc-num m-0 mt-0.5 text-[15px] font-medium">{v}</dd></div>
             ))}
           </dl>
-          <div className="mt-3"><CallButton bookingId={b.id} masked={b.phone} allowed={can(s.role, "show_numbers")} /></div>
+          <div className="mt-3"><CallButton bookingId={b.id} masked={b.phone} allowed={can(s.role, "booking_call_number")} /></div>
           <div className="mt-3"><BookingActions id={b.id} status={b.status} callId={b.callId} recording={b.hasRecording} openSlots={slots} canEdit={canEdit} mobile /></div>
         </BottomSheet>
       ) : (

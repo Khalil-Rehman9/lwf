@@ -78,9 +78,9 @@ export async function bookManual(s: Session, input: { startAt: Date; leadId?: st
   need(s);
   return createBooking({ startAt: input.startAt, leadId: input.leadId ?? null, createdBy: "user", notes: input.notes ?? null, now: input.now });
 }
-/** Tal's "Call" button: the number to call for one booking (mobile captured on the call, else the lead's phone). show_numbers only; audited with the masked number. */
+/** Tal's "Call" button: the number to call for one booking (mobile captured on the call, else the lead's phone). booking_call_number (all roles, incl. Tal as viewer); audited with the masked number. */
 export async function showBookingNumber(s: Session, id: string): Promise<{ phoneE164: string } | null> {
-  if (!can(s.role, "show_numbers")) throw new ForbiddenError("show_numbers");
+  if (!can(s.role, "booking_call_number")) throw new ForbiddenError("booking_call_number");
   const [r] = await db.select({ m: schema.lead.mobileCaptured, p: schema.lead.phoneE164 }).from(schema.booking).innerJoin(schema.lead, eq(schema.lead.id, schema.booking.leadId)).where(eq(schema.booking.id, id));
   if (!r) return null;
   const phone = r.m ?? r.p;

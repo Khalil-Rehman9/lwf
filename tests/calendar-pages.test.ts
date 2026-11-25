@@ -136,11 +136,12 @@ describe("calendar read models", () => {
     expect(await db.select().from(schema.availability).where(eq(schema.availability.weekday, 1))).toHaveLength(2);
   });
 
-  it("Call button reveal: show_numbers only, audited with the masked number", async () => {
+  it("Call button reveal: Tal (viewer) can, audited with the masked number", async () => {
     const l = await mkLead({ mobileCaptured: "+13055559080" });
     await db.insert(schema.booking).values({ id: "c1", leadId: l.id, startAt: at("2026-12-10T19:00:00Z"), status: "booked", createdBy: "agent" });
-    await expect(showBookingNumber(viewer, "c1")).rejects.toBeInstanceOf(ForbiddenError);
+    expect(await showBookingNumber(viewer, "c1")).toEqual({ phoneE164: "+13055559080" });
     expect(await showBookingNumber(op, "c1")).toEqual({ phoneE164: "+13055559080" });
+    expect(await showBookingNumber({ ...viewer, role: undefined } as never, "c1").catch((e) => e)).toBeInstanceOf(ForbiddenError);
     const [a] = await db.select().from(schema.auditLog).where(eq(schema.auditLog.action, "booking.show_number"));
     expect(JSON.stringify(a.after)).toBe(JSON.stringify({ masked: "(305) ···-9080" }));
   });

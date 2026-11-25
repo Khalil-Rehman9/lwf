@@ -19,7 +19,7 @@ const SPEC: Record<Permission, Role[]> = {
   view: ["admin", "operator", "viewer"], recordings: ["admin", "operator", "viewer"], booking_manage: ["admin", "operator", "viewer"],
   leads_manage: ["admin", "operator"], call_now: ["admin", "operator"], campaign_manage: ["admin", "operator"], dnc_add: ["admin", "operator"],
   dnc_delete: ["admin"], kill_switch_on: ["admin", "operator"], kill_switch_off: ["admin"], mode_live: ["admin"], sms_toggle: ["admin"],
-  dialer_links: ["admin"], test_numbers: ["admin"], agent_versions: ["admin"], show_numbers: ["admin", "operator"], audit_view: ["admin"],
+  dialer_links: ["admin"], test_numbers: ["admin"], agent_versions: ["admin"], show_numbers: ["admin", "operator"], booking_call_number: ["admin", "operator", "viewer"], audit_view: ["admin"],
   health_view: ["admin", "operator"], qa_view: ["admin", "operator"], calls_manage: ["admin", "operator"],
 };
 
