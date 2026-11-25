@@ -57,19 +57,20 @@ export function WaveformPlayer({ seed, bars = 80, markers = [], size = "md" }: {
         <div className="min-w-0 flex-1">
           <div role="slider" tabIndex={disabled ? -1 : 0} aria-label="Seek" aria-valuemin={0} aria-valuemax={Math.round(duration)} aria-valuenow={Math.round(time)} aria-valuetext={`${mmss(time)} of ${mmss(duration)}`} aria-disabled={disabled}
             onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); seekFrom(e); }} onPointerMove={(e) => { if (e.buttons === 1) seekFrom(e); }} onKeyDown={onKey}
-            className={`flex cursor-pointer touch-none items-center gap-0.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rc-ink focus-visible:ring-offset-2 ${sm ? "h-[30px]" : "h-10"} ${disabled ? "cursor-default opacity-60" : ""}`}>
+            className={`flex cursor-pointer touch-none items-center gap-px rounded sm:gap-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rc-ink focus-visible:ring-offset-2 ${sm ? "h-[30px]" : "h-10"} ${disabled ? "cursor-default opacity-60" : ""}`}>
             {shape.map((h, k) => (
               <span key={k} aria-hidden="true" className="min-w-px flex-1 origin-center animate-[rc-grow-y_.5s_var(--rc-ease-enter)_both] rounded-[2px] transition-colors duration-hover"
                 style={{ height: `${Math.round(h * 100)}%`, background: (k + 0.5) / shape.length <= at ? "var(--rc-ink)" : "var(--rc-border-strong)" }} />
             ))}
           </div>
-          {sm && <div className="rc-num mt-1 flex justify-between text-[11px] text-rc-muted"><span>{mmss(time)}</span><span>{mmss(duration)}</span></div>}
+          {/* Phone width: the waveform needs the whole row, so time sits under it (always for sm). */}
+          <div className={`rc-num mt-1 justify-between text-[11px] text-rc-muted ${sm ? "flex" : "flex sm:hidden"}`}><span>{mmss(time)}</span><span>{mmss(duration)}</span></div>
         </div>
-        {!sm && <span className="rc-num whitespace-nowrap text-[13px]">{mmss(time)} <span className="text-rc-muted">/ {mmss(duration)}</span></span>}
+        {!sm && <span className="rc-num hidden whitespace-nowrap text-[13px] sm:inline">{mmss(time)} <span className="text-rc-muted">/ {mmss(duration)}</span></span>}
         {!sm && <button type="button" onClick={cycleRate} disabled={disabled} aria-label={`Playback speed ${rate}×`} className="h-7 rounded-[6px] border border-rc-border bg-rc-surface px-2 font-mono text-xs hover:bg-rc-canvas disabled:text-rc-faint">{rate}×</button>}
       </div>
       {!sm && markers.length > 0 && duration > 0 && (
-        <div className="relative ml-[52px] mr-[110px] h-4 font-mono text-[10px] uppercase text-rc-muted">
+        <div className="relative ml-[52px] mr-[44px] hidden h-4 font-mono sm:mr-[110px] sm:block text-[10px] uppercase text-rc-muted">
           {markers.map((m) => (
             <button key={m.key} type="button" onClick={() => seek(m.atSec, true)} title={`${m.label} at ${mmss(m.atSec)}${m.estimated ? " (estimated)" : ""}`}
               className={`absolute -translate-x-0 whitespace-nowrap hover:text-rc-text ${m.key === "booked" ? "text-rc-success-text" : ""}`} style={{ left: `${Math.min(92, (m.atSec / duration) * 100)}%` }}>
