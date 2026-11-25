@@ -32,7 +32,7 @@ export function Header({ state }: { state: ShellState }) {
           <span className="font-mono font-semibold">TEST</span>Team phones only
         </span>
       )}
-      <span className="inline-flex h-7 items-center gap-1.5 rounded-full border border-rc-border bg-rc-canvas px-2.5 font-mono text-xs tabular-nums text-rc-text-2" suppressHydrationWarning>
+      <span className="hidden h-7 items-center gap-1.5 rounded-full border border-rc-border bg-rc-canvas px-2.5 font-mono text-xs tabular-nums text-rc-text-2 lg:inline-flex" suppressHydrationWarning>
         <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-rc-success" />{now ? clock(now) : "— PT"}
       </span>
       {/* No notification feed exists yet; the bell is shown without an unread dot. */}

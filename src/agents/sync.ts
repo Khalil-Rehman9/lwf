@@ -29,7 +29,7 @@ export function toolSpecs(variant: "A" | "B", secret: string): ToolSpec[] {
     t("book_appointment", "Book the 10 minute call with the loan officer. Pass the slot_id of the option the homeowner chose.", { slot: str("slot_id exactly as given in the open slots") }, ["slot"]),
     t("schedule_callback", "Schedule a callback when the homeowner is busy.", { datetime: str("Local Pacific date and time, ISO 8601 like 2026-12-03T17:30:00"), note: str("Short note") }, ["datetime"]),
     t("add_to_dnc", "Add the homeowner to the do not call list when they ask to be removed."),
-    t("end_call", "Record that you are ending the call.", { reason: str("Short reason") }),
+    t("log_call_end", "Record why the call is ending. Call it right before end_call.", { reason: str("Short reason") }),
   ];
 }
 
@@ -56,7 +56,7 @@ export async function syncAgents(actor = "agents:sync") {
     const promptHash = sha256(JSON.stringify({ firstMessage, prompt, tools: tools.map((x) => [x.name, x.description, x.properties]), dataCollection: DATA_COLLECTION, webhookId: webhook.webhookId }));
     const [active] = await db.select().from(schema.agentVersion).where(and(eq(schema.agentVersion.variant, variant), eq(schema.agentVersion.active, true)));
     if (active && active.promptHash === promptHash) { out.push({ variant, version: active.version, changed: false, agentId: active.elevenAgentId ?? "" }); continue; }
-    const { agentId } = await getEleven().upsertAgent({ name: `Alex ${variant}`, variant, prompt, firstMessage, tools, webhookUrl, postCallWebhookId: webhook.webhookId, dataCollection: DATA_COLLECTION, existingAgentId: active?.elevenAgentId ?? env(`ELEVENLABS_AGENT_ID_${variant}`) ?? null });
+    const { agentId } = await getEleven().upsertAgent({ name: `Reconnect ${variant}`, variant, prompt, firstMessage, tools, webhookUrl, postCallWebhookId: webhook.webhookId, dataCollection: DATA_COLLECTION, existingAgentId: active?.elevenAgentId ?? env(`ELEVENLABS_AGENT_ID_${variant}`) ?? null });
     const [last] = await db.select({ v: schema.agentVersion.version }).from(schema.agentVersion).where(eq(schema.agentVersion.variant, variant)).orderBy(desc(schema.agentVersion.createdAt)).limit(1);
     const version = `v${(last ? Number(last.v.replace(/\D/g, "")) : 0) + 1}`;
     await db.transaction(async (tx) => {

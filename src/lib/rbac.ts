@@ -1,7 +1,7 @@
 export type Role = "admin" | "operator" | "viewer";
 export const PERMISSIONS = [
   "view", "recordings", "booking_manage", "leads_manage", "call_now", "campaign_manage", "dnc_add", "dnc_delete",
-  "kill_switch_on", "kill_switch_off", "mode_live", "sms_toggle", "dialer_links", "test_numbers", "agent_versions", "show_numbers", "audit_view", "health_view", "qa_view", "calls_manage",
+  "kill_switch_on", "kill_switch_off", "mode_live", "sms_toggle", "dialer_links", "test_numbers", "agent_versions", "show_numbers", "booking_call_number", "audit_view", "health_view", "qa_view", "calls_manage",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 const A = "admin", O = "operator", V = "viewer";
@@ -11,6 +11,8 @@ export const MATRIX: Record<Permission, Role[]> = {
   leads_manage: [A, O], call_now: [A, O], campaign_manage: [A, O], dnc_add: [A, O], dnc_delete: [A],
   kill_switch_on: [A, O], kill_switch_off: [A], mode_live: [A], sms_toggle: [A], dialer_links: [A], test_numbers: [A], agent_versions: [A],
   show_numbers: [A, O], audit_view: [A],
+  // Tal (viewer) calls booked homeowners back from /tal: reveals that booking's number only, audited (decided 2026-11-25).
+  booking_call_number: [A, O, V],
   // Phase 2 read models and call maintenance (re-ingest, re-fetch recording). Spec is silent: operational screens for admin and operator only.
   health_view: [A, O], qa_view: [A, O], calls_manage: [A, O],
 };

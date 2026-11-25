@@ -1,5 +1,5 @@
 "use server";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getSettings } from "@/lib/settings";
 import { addDncManual, callNow, showNumber, updateLeadFlags } from "@/lib/actions-core";
@@ -40,4 +40,20 @@ export async function callNowAction(fd: FormData): Promise<ActionResult<{ callId
 }
 export async function showNumberAction(fd: FormData): Promise<ActionResult<{ phone: string; alt: string[] }>> {
   return run(async (s) => { const r = await showNumber(s, str(fd, "leadId")); return { data: { phone: r.phoneE164, alt: r.altPhones } }; }, { revalidate: false });
+}
+/** Leads bulk bar: the same per-lead actions as the row switches (Suppress, Add to DNC), for up to 200 selected leads. Each one is checked and audited as usual. */
+export async function bulkLeadsAction(fd: FormData): Promise<ActionResult<{ done: number }>> {
+  return run(async (s) => {
+    const op = str(fd, "op"); const ids = [...new Set(str(fd, "ids").split(",").map((x) => x.trim()).filter(Boolean))];
+    if (ids.length === 0) throw new InputError("select at least one lead");
+    if (ids.length > 200) throw new InputError("select 200 leads or fewer");
+    let done = 0;
+    if (op === "suppress") { for (const id of ids) { await updateLeadFlags(s, id, { suppressed: true }); done++; } return { message: `${done} suppressed.`, data: { done } }; }
+    if (op === "dnc") {
+      const rows = await db.select({ id: schema.lead.id, p: schema.lead.phoneE164 }).from(schema.lead).where(inArray(schema.lead.id, ids));
+      for (const r of rows) { await addDncManual(s, r.p, r.id); done++; }
+      return { message: `${done} added to Do not call.`, data: { done } };
+    }
+    throw new InputError("unknown bulk action");
+  });
 }

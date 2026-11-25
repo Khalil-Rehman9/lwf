@@ -14,8 +14,9 @@ export async function POST(req: Request) {
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return json({ error: "invalid_input" }, 400);
   const ip = (req.headers.get("x-forwarded-for") ?? "local").split(",")[0].trim();
-  if (await loginBlocked(ip, parsed.data.username)) return json({ error: "too_many_attempts" }, 429);
-  const s = await login(parsed.data.username, parsed.data.password);
+  // Throttle check and password check run side by side; a blocked attempt still gets 429 whatever the password was.
+  const [blocked, s] = await Promise.all([loginBlocked(ip, parsed.data.username), login(parsed.data.username, parsed.data.password)]);
+  if (blocked) return json({ error: "too_many_attempts" }, 429);
   if (!s) { await loginFailed(ip, parsed.data.username); return json({ error: "invalid_credentials" }, 401); }
   await loginSucceeded(parsed.data.username);
   const res = json({ ok: true, role: s.role, username: s.username });

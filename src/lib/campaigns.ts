@@ -116,3 +116,15 @@ export async function listCampaigns() {
   return Promise.all(rows.map(async (c) => ({ ...c, displayStatus: displayStatus(c.status), stats: await campaignStats(c.id) })));
 }
 void isDnc;
+
+/** Calls to make → Skip: take one pending lead out of one campaign (state skipped, reason manual_skip). Only a pending row changes; audited. */
+export async function skipCampaignLead(s: Session, campaignId: string, leadId: string) {
+  need(s);
+  return db.transaction(async (tx) => {
+    const [r] = await tx.update(schema.campaignLead).set({ state: "skipped", skipReason: "manual_skip" })
+      .where(and(eq(schema.campaignLead.campaignId, campaignId), eq(schema.campaignLead.leadId, leadId), eq(schema.campaignLead.state, "pending"))).returning();
+    if (!r) return { skipped: false };
+    await audit(s.username, "campaign.skip_lead", `campaign:${campaignId}`, { leadId, state: "pending" }, { leadId, state: "skipped" }, tx);
+    return { skipped: true };
+  });
+}

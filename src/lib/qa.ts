@@ -16,7 +16,7 @@ const AI_RE = /\b(ai|a\.i\.|artificial intelligence|virtual assistant|automated 
 const REFUSAL_RE = /\b(not interested|no thanks|no thank you|not right now|don'?t (call|want|need)|stop calling|i'?m (busy|good)|not a good time|no\b)/i;
 const PUSH_RE = /(\?|\b(book|schedule|slot|text|send you|how about|what if|would you|can i|could i)\b)/i;
 
-/** Deterministic guardrail checks on the agent side of the transcript (spec 7.3). Returns null when Alex never spoke (nothing to grade). */
+/** Deterministic guardrail checks on the agent side of the transcript (spec 7.3). Returns null when the agent never spoke (nothing to grade). */
 export function runQa(transcript: Turn[]): QaChecks | null {
   const agent = transcript.filter((t) => t.role === "agent");
   if (agent.length === 0) return null;

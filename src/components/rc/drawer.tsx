@@ -1,6 +1,7 @@
 "use client";
 /** Drawer driven by the URL (`?panel=<name>&id=<id>`): links open it, Back/Esc/backdrop/close button remove the params. Server pages decide what goes inside. */
-import { useCallback, useEffect, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { X } from "lucide-react";
 import { closePanelHref, readPanel } from "@/lib/panel-url";
@@ -33,8 +34,11 @@ export function UrlDrawer({ panel, title, eyebrow, actions, footer, children, wi
     return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = overflow; (returnTo.current as HTMLElement | null)?.focus?.({ preventScroll: true }); };
   }, [open, close]);
 
-  if (!open) return null;
-  return (
+  // Portal to <body>: the page-rise animation on the page wrapper creates a containing block, which would trap `fixed` inside the main panel.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  if (!open || !mounted) return null;
+  return createPortal(
     <div className="fixed inset-0 z-50">
       <div aria-hidden="true" onClick={close} className="absolute inset-0 animate-[rc-fade_.24s_var(--rc-ease-standard)_both] bg-[var(--rc-backdrop)]" />
       <div ref={ref} role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined}
@@ -51,6 +55,7 @@ export function UrlDrawer({ panel, title, eyebrow, actions, footer, children, wi
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
         {footer && <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-rc-border px-5 py-3">{footer}</footer>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

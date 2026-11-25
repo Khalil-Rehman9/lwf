@@ -20,7 +20,8 @@ export function Sidebar({ groups, footer, username, role }: { groups: NavGroup[]
   const path = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  useEffect(() => { try { setCollapsed(localStorage.getItem(STORE_KEY) === "1"); } catch { /* storage blocked: start expanded */ } }, []);
+  // Saved choice wins; with none, start collapsed on narrow laptops/tablets (under 1100px) so the page keeps its width.
+  useEffect(() => { let v: string | null = null; try { v = localStorage.getItem(STORE_KEY); } catch { /* storage blocked */ } setCollapsed(v ? v === "1" : window.innerWidth < 1100); }, []);
   useEffect(() => { setMobileOpen(false); }, [path]);
   const toggle = () => setCollapsed((c) => { const n = !c; try { localStorage.setItem(STORE_KEY, n ? "1" : "0"); } catch { /* not persisted */ } return n; });
 
@@ -94,7 +95,7 @@ function QuickSearch({ collapsed }: { collapsed: boolean }) {
   }, []);
   return (
     <form role="search" onSubmit={(e) => { e.preventDefault(); const q = ref.current?.value.trim(); if (q) router.push(`/leads?q=${encodeURIComponent(q)}`); }}
-      className={`flex h-[38px] items-center gap-2.5 rounded-rc-control px-2.5 text-sm text-rc-muted hover:bg-[rgba(17,17,17,.045)] ${collapsed ? "md:w-11 md:justify-center md:self-center md:px-0" : ""}`}>
+      className={`flex h-[38px] items-center gap-2.5 rounded-rc-control px-2.5 text-sm text-rc-muted hover:bg-[rgba(17,17,17,.045)] focus-within:ring-2 focus-within:ring-rc-ink ${collapsed ? "md:w-11 md:justify-center md:self-center md:px-0" : ""}`}>
       <Search {...ic} />
       <input ref={ref} type="search" placeholder="Quick search" aria-label="Quick search" className={`min-w-0 flex-1 border-0 bg-transparent text-rc-text outline-none placeholder:text-rc-text-2 ${collapsed ? "md:hidden" : ""}`} />
       <kbd className={`rounded border border-rc-border px-[5px] font-mono text-[11px] text-rc-muted ${collapsed ? "md:hidden" : ""}`}>⌘K</kbd>
