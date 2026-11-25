@@ -55,16 +55,17 @@ function NotificationBell({ notices }: { notices: Notice[] }) {
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
   }, [open]);
   const n = notices.length;
-  // The red count only covers notices not opened yet. A notice counts again when its text changes (for example 3 failed calls become 4) or after it went away and came back.
+  // The red count only covers notices nobody has looked at yet. A notice counts again when its text changes (for example 3 failed calls become 4) or after it went away and came back.
   const [seen, setSeen] = useState<string[] | null>(null);
   const sigs = notices.map((x) => `${x.id}|${x.title}`).join("\n");
   useEffect(() => { try { const raw = localStorage.getItem(SEEN_KEY); setSeen(raw ? (JSON.parse(raw) as string[]) : []); } catch { setSeen([]); } }, []);
-  useEffect(() => {
-    if (!open) return;
-    const all = sigs ? sigs.split("\n") : []; setSeen(all);
-    try { localStorage.setItem(SEEN_KEY, JSON.stringify(all)); } catch { /* private mode: the dot just comes back on the next visit */ }
-  }, [open, sigs]);
-  const fresh = seen === null ? 0 : notices.filter((x) => !seen.includes(`${x.id}|${x.title}`)).length;
+  // Only picking a notice (to go and look at it) marks it seen; opening the bell does not. Stored notices that went away are dropped so they count again if they return.
+  const markSeen = (x: Notice) => {
+    const live = sigs.split("\n"); const next = [...new Set([...(seen ?? []), `${x.id}|${x.title}`])].filter((k) => live.includes(k)); setSeen(next);
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify(next)); } catch { /* private mode: the dot just comes back on the next visit */ }
+  };
+  const isSeen = (x: Notice) => !!seen?.includes(`${x.id}|${x.title}`);
+  const fresh = seen === null ? 0 : notices.filter((x) => !isSeen(x)).length;
   return (
     <div ref={box} className="relative" onBlur={(e) => { if (open && !box.current?.contains(e.relatedTarget as Node | null)) setOpen(false); }}>
       <button ref={btn} type="button" aria-label={fresh ? `Notifications, ${fresh} new` : n ? "Notifications, nothing new" : "Notifications, nothing needs attention"} aria-haspopup="true" aria-expanded={open} aria-controls="rc-notices" onClick={() => setOpen((o) => !o)}
@@ -78,7 +79,7 @@ function NotificationBell({ notices }: { notices: Notice[] }) {
             <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
               {notices.map((x) => (
                 <li key={x.id}>
-                  <Link href={x.href} onClick={() => setOpen(false)} className="flex gap-2.5 rounded-rc-control px-2.5 py-2 text-rc-text no-underline hover:bg-rc-canvas hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rc-ink">
+                  <Link href={x.href} onClick={() => { markSeen(x); setOpen(false); }} className={`flex gap-2.5 rounded-rc-control px-2.5 py-2 text-rc-text no-underline hover:bg-rc-canvas hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rc-ink ${isSeen(x) ? "opacity-60" : ""}`}>
                     <span aria-hidden className={`mt-1.5 h-2 w-2 flex-none rounded-full ${TONE_DOT[x.tone]}`} />
                     <span className="flex min-w-0 flex-col leading-snug"><span className="text-[13px] font-medium">{x.title}</span>{x.detail && <span className="text-xs text-rc-muted">{x.detail}</span>}</span>
                   </Link>
