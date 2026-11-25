@@ -14,7 +14,7 @@ import { getSettings } from "./settings";
 import { confirmationText, PT } from "./time";
 import { offeredSlotsText } from "@/agents/variables";
 
-export const TOOL_NAMES = ["capture_mobile_number", "send_sms_summary", "book_appointment", "schedule_callback", "add_to_dnc", "end_call"] as const;
+export const TOOL_NAMES = ["capture_mobile_number", "send_sms_summary", "book_appointment", "schedule_callback", "add_to_dnc", "log_call_end", "end_call"] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 export type ToolReply = { status: number; body: Record<string, unknown> };
 
@@ -24,6 +24,8 @@ const schemas = {
   book_appointment: z.object({ slot: z.string().min(10).max(40) }),
   schedule_callback: z.object({ datetime: z.string().min(8).max(40), note: z.string().max(500).optional().default("") }),
   add_to_dnc: z.object({}).passthrough(),
+  log_call_end: z.object({ reason: z.string().max(200).optional().default("") }),
+  /** Old name, still called by agents synced before the rename; remove after the next agents:sync. */
   end_call: z.object({ reason: z.string().max(200).optional().default("") }),
 } as const;
 
@@ -147,8 +149,11 @@ const handlers: { [K in ToolName]: (ctx: Ctx, args: z.infer<(typeof schemas)[K]>
     return { ok: true, message: "Done. You will not be contacted again." };
   },
 
-  async end_call({ call }, { reason }) {
-    await db.update(schema.call).set({ endedBy: call.endedBy ?? "agent", analysis: dsql`coalesce(${schema.call.analysis}, '{}'::jsonb) || ${JSON.stringify({ end_reason: reason })}::jsonb`, updatedAt: new Date() }).where(eq(schema.call.id, call.id));
-    return { ok: true, message: "Call end recorded." };
-  },
+  async log_call_end(ctx, args) { return recordCallEnd(ctx.call, args.reason); },
+  async end_call(ctx, args) { return recordCallEnd(ctx.call, args.reason); },
 };
+
+async function recordCallEnd(call: typeof schema.call.$inferSelect, reason: string) {
+  await db.update(schema.call).set({ endedBy: call.endedBy ?? "agent", analysis: dsql`coalesce(${schema.call.analysis}, '{}'::jsonb) || ${JSON.stringify({ end_reason: reason })}::jsonb`, updatedAt: new Date() }).where(eq(schema.call.id, call.id));
+  return { ok: true, message: "Call end recorded." };
+}

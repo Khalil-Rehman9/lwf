@@ -1,0 +1,25 @@
+/* Sign-in motion (handoff v3 Login board). Everything stops under prefers-reduced-motion (tokens.css). */
+.lg-art { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lg-orbit { transform-box: fill-box; transform-origin: center; animation: lg-dash 18s linear infinite; }
+.lg-flow { animation: lg-flow 1.6s linear infinite; }
+.lg-led { animation: rc-breathe 1.6s ease-in-out infinite; }
+.lg-b1 { animation: lg-float 5s ease-in-out infinite; }
+.lg-b2 { animation: lg-float 6s ease-in-out -2s infinite; }
+.lg-dots { animation: lg-float 4.5s ease-in-out -1s infinite; }
+.lg-dots circle { animation: rc-breathe 1.1s ease-in-out infinite; }
+.lg-dots circle:nth-child(3) { animation-delay: .15s; }
+.lg-dots circle:nth-child(4) { animation-delay: .3s; }
+.lg-tier { animation: lg-drop .7s var(--rc-ease-enter) both; }
+.lg-t1 { animation-delay: .12s; }
+.lg-t2 { animation-delay: .24s; }
+.lg-chip, .lg-pop { animation: lg-in .5s var(--rc-ease-enter) .9s both; }
+.lg-up { animation: lg-up .5s var(--rc-ease-enter) both; }
+.lg-up-late { animation: lg-up .6s var(--rc-ease-enter) .6s both; }
+@keyframes lg-dash { to { stroke-dashoffset: -240; } }
+@keyframes lg-flow { to { stroke-dashoffset: -16; } }
+@keyframes lg-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@keyframes lg-drop { from { opacity: 0; transform: translateY(-18px); } to { opacity: 1; transform: none; } }
+@keyframes lg-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes lg-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+/* Stacked layout (< 1100px): the illustration only reads in a tall column, so the band keeps logo + headline only. */
+@media (max-width: 1099px) { .lg-art { display: none; } }

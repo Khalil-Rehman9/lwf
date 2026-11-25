@@ -62,7 +62,7 @@ export async function reserveCall(p: ReserveParams): Promise<Reserved> {
       const dialCheckNumbers = [lead.phoneE164, ...(p.userNumber ? [p.userNumber] : [])];
       const res: GateResult = evaluateGates({
         now: p.now, source: p.source, variant: p.variant, killSwitch: settings.killSwitch, effectiveMode: mode, testNumbers: settings.testNumbers, testNumberOverride: p.testNumber, userNumber: p.userNumber,
-        dialerEnabled: env.dialerEnabled, window: { startHour: settings.windowStartHour, endHour: settings.windowEndHour }, holidays: new Set(hol.map((h) => h.d)),
+        dialerEnabled: env.dialerEnabled && settings.dialerPaused !== true, window: { startHour: settings.windowStartHour, endHour: settings.windowEndHour }, holidays: new Set(hol.map((h) => h.d)),
         lead: { id: lead.id, phoneE164: lead.phoneE164, phoneType: lead.phoneType, suppressed: lead.suppressed, consent: lead.consent, attempts: lead.attempts, lastCalledAt: lead.lastCalledAt },
         dnc: await isDnc(dialCheckNumbers, tx), activeCallForLead: !!active,
         campaign: p.campaign ? { maxAttempts: p.campaign.maxAttemptsPerLead, cellOnly: p.campaign.cellOnly } : undefined, isCallbackDue, cooldownHours: settings.cooldownHours,
@@ -213,7 +213,7 @@ export async function runDispatch(now = new Date(), opts: { batch?: number } = {
   const settings = await getSettings().catch(() => null);
   if (!settings) return { ...out, blocked: "settings_unavailable" };
   if (settings.killSwitch !== false) return { ...out, blocked: "kill_switch" };
-  if (!envFlags().dialerEnabled) return { ...out, blocked: "dialer_disabled" };
+  if (!envFlags().dialerEnabled || settings.dialerPaused === true) return { ...out, blocked: "dialer_disabled" }; // env flag or Floor Pause
   const lines = await activeLines(now, settings);
   out.free = Math.max(0, settings.maxConcurrent - lines);
   if (out.free === 0) return { ...out, blocked: "no_capacity" };

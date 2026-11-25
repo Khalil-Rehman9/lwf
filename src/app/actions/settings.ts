@@ -8,7 +8,7 @@ export async function killSwitchAction(fd: FormData): Promise<ActionResult> {
   return run(async (s) => { const on = bool(fd, "on"); const r = await setKillSwitch(s, on); return { message: on ? "Kill switch is ON. Nothing will dial." : r.changed ? "Kill switch is OFF." : "Already off." }; });
 }
 export async function modeAction(fd: FormData): Promise<ActionResult> {
-  return run(async (s) => { const mode = bool(fd, "on") ? "live" : "test"; await setMode(s, mode); return { message: `Mode set to ${mode}.` }; });
+  return run(async (s) => { const mode = bool(fd, "on") ? "live" : "test"; await setMode(s, mode, str(fd, "confirm")); return { message: `Mode set to ${mode}.` }; });
 }
 export async function smsAction(fd: FormData): Promise<ActionResult> {
   return run(async (s) => { const on = bool(fd, "on"); await setSmsEnabled(s, on); return { message: on ? "SMS sending enabled." : "SMS sending disabled." }; });

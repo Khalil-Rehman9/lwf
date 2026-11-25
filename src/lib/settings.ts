@@ -7,11 +7,13 @@ export type Settings = {
   killSwitch: boolean; mode: "test" | "live"; smsEnabled: boolean; smsReadiness: { tenDlcApproved: boolean };
   testNumbers: string[]; maxConcurrent: number; minutesCapMonth: number; windowStartHour: number; windowEndHour: number;
   callbackNumber: string; infoLink: string; bookingLink: string; cooldownHours: number; staleQueuedMin: number; staleInProgressMin: number;
+  /** Floor Pause/Resume: stops the automatic dispatcher only (Call now, Call me still work). DIALER_ENABLED env must also be true. */
+  dialerPaused: boolean;
 };
 export const DEFAULTS: Settings = {
   killSwitch: true, mode: "test", smsEnabled: false, smsReadiness: { tenDlcApproved: false }, testNumbers: [],
   maxConcurrent: 3, minutesCapMonth: 600, windowStartHour: 9, windowEndHour: 20, callbackNumber: "", infoLink: "", bookingLink: "",
-  cooldownHours: 24, staleQueuedMin: 3, staleInProgressMin: 20,
+  cooldownHours: 24, staleQueuedMin: 3, staleInProgressMin: 20, dialerPaused: false,
 };
 export async function getSettings(): Promise<Settings> {
   const rows = await db.select().from(schema.setting);

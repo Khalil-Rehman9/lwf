@@ -1,71 +1,65 @@
+@import "../styles/tokens.css";
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* Design tokens from handoff/index.html. Light is the default; dark follows prefers-color-scheme unless the
-   user picked a theme (data-theme on <html>, persisted in localStorage by the toggle). */
+/* Reconnect is light only. The legacy variables below keep pages that are not redesigned yet on the new palette;
+   each maps to a token from tokens.css. New code uses the rc-* Tailwind colors directly. */
 :root {
-  --brand:#108474; --brand-d:#0b6358; --brand-soft:#e4f3f0; --mint:#9be8d6;
-  --canvas:#f6f7f8; --surface:#ffffff; --soft:#f6f7f8; --soft2:#eef0f2; --line:#e5e7eb; --field:#868b93;
-  --text:#111827; --text2:#374151; --muted:#6b7280; --ink:#111827; --on-ink:#ffffff;
-  --ok-bg:#ecfdf5; --ok-fg:#065f46; --warn-bg:#fffbeb; --warn-fg:#92400e; --err-bg:#fef2f2; --err-fg:#991b1b; --info-bg:#f0f9ff; --info-fg:#075985;
-  --idle-bg:#f3f4f6; --idle-fg:#374151; --br-bg:rgba(16,132,116,.10); --br-fg:#0d6e61;
-  --dis-bg:#e6e8eb; --dis-fg:#555a62; --hover:#f1f2f4; --glass:rgba(255,255,255,.88); --glassline:rgba(229,231,235,.8);
-  --shadow:0 1px 2px rgba(16,24,40,.04),0 10px 30px rgba(16,24,40,.04); --lift:0 18px 40px rgba(16,24,40,.10); --primary-sh:0 6px 16px rgba(16,132,116,.28);
-  --link:#0d6e61; --ring:rgba(16,132,116,.16); --dot-off:#cbd5e1;
-  --c-open-bg:#ecfdf5; --c-open-bd:#a7f3d0; --c-open-fg:#065f46; --c-book-bg:rgba(16,132,116,.15); --c-conf-bg:#108474; --c-blk-bg:#f3f4f6;
+  --rc-font: var(--font-geist-sans), Inter, system-ui, sans-serif;
+  --rc-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --rc-logo-font: var(--font-roboto), system-ui, sans-serif;
+  --brand: var(--rc-ink); --brand-d: var(--rc-ink-hover); --brand-soft: var(--rc-neutral-tint);
+  --canvas: var(--rc-canvas); --surface: var(--rc-surface); --soft: var(--rc-subtle); --soft2: var(--rc-neutral-tint); --line: var(--rc-border); --field: var(--rc-border-strong);
+  --text: var(--rc-text); --text2: var(--rc-text-2); --muted: var(--rc-text-muted); --ink: var(--rc-ink); --on-ink: var(--rc-on-ink);
+  --ok-bg: var(--rc-success-tint); --ok-fg: var(--rc-success-text); --warn-bg: var(--rc-warning-tint); --warn-fg: var(--rc-warning-strong);
+  --err-bg: var(--rc-danger-tint); --err-fg: var(--rc-danger-strong); --info-bg: var(--rc-info-tint); --info-fg: var(--rc-info-text);
+  --idle-bg: var(--rc-neutral-tint); --idle-fg: var(--rc-text-2); --br-bg: var(--rc-neutral-tint); --br-fg: var(--rc-text);
+  --dis-bg: var(--rc-track); --dis-fg: var(--rc-text-muted); --hover: var(--rc-canvas); --glass: var(--rc-surface); --glassline: var(--rc-border);
+  --shadow: none; --lift: var(--rc-shadow-pop); --primary-sh: none;
+  --link: var(--rc-link); --ring: rgba(17,17,17,.12); --dot-off: var(--rc-border-strong);
+  --c-open-bg: var(--rc-success-tint); --c-open-bd: var(--rc-border-strong); --c-open-fg: var(--rc-success-text);
+  --c-book-bg: var(--rc-warning-tint); --c-conf-bg: var(--rc-ink); --c-blk-bg: var(--rc-neutral-tint);
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --brand:#2bb8a2; --brand-d:#2bb8a2; --brand-soft:#12332e; --canvas:#0e0f11; --surface:#17181b; --soft:#1e2024; --soft2:#26282d; --line:#26282d; --field:#757b86;
-    --text:#f2f3f5; --text2:#cfd2d8; --muted:#9ea2ab; --ink:#eceef2; --on-ink:#111214;
-    --ok-bg:#12291f; --ok-fg:#6ee7b7; --warn-bg:#33280f; --warn-fg:#fcd34d; --err-bg:#3a1716; --err-fg:#fca5a5; --info-bg:#10283a; --info-fg:#7dd3fc;
-    --idle-bg:#26282d; --idle-fg:#b9bdc5; --br-bg:rgba(43,184,162,.16); --br-fg:#5fe0cb;
-    --dis-bg:#2a2c31; --dis-fg:#b0b4bc; --hover:#26282d; --glass:rgba(14,15,17,.86); --glassline:rgba(47,49,55,.7);
-    --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 30px rgba(0,0,0,.25); --lift:0 18px 40px rgba(0,0,0,.45); --primary-sh:0 6px 16px rgba(0,0,0,.4); --link:#5fe0cb;
-    --ring:rgba(43,184,162,.28); --dot-off:#4b5059;
-    --c-open-bg:#12291f; --c-open-bd:#1f5a43; --c-open-fg:#6ee7b7; --c-book-bg:rgba(43,184,162,.22); --c-conf-bg:#1d8f7e; --c-blk-bg:#26282d;
-    color-scheme: dark;
-  }
-}
-:root[data-theme="dark"] {
-  --brand:#2bb8a2; --brand-d:#2bb8a2; --brand-soft:#12332e; --canvas:#0e0f11; --surface:#17181b; --soft:#1e2024; --soft2:#26282d; --line:#26282d; --field:#757b86;
-  --text:#f2f3f5; --text2:#cfd2d8; --muted:#9ea2ab; --ink:#eceef2; --on-ink:#111214;
-  --ok-bg:#12291f; --ok-fg:#6ee7b7; --warn-bg:#33280f; --warn-fg:#fcd34d; --err-bg:#3a1716; --err-fg:#fca5a5; --info-bg:#10283a; --info-fg:#7dd3fc;
-  --idle-bg:#26282d; --idle-fg:#b9bdc5; --br-bg:rgba(43,184,162,.16); --br-fg:#5fe0cb;
-  --dis-bg:#2a2c31; --dis-fg:#b0b4bc; --hover:#26282d; --glass:rgba(14,15,17,.86); --glassline:rgba(47,49,55,.7);
-  --shadow:0 1px 2px rgba(0,0,0,.3),0 10px 30px rgba(0,0,0,.25); --lift:0 18px 40px rgba(0,0,0,.45); --primary-sh:0 6px 16px rgba(0,0,0,.4); --link:#5fe0cb;
-  --ring:rgba(43,184,162,.28); --dot-off:#4b5059;
-  --c-open-bg:#12291f; --c-open-bd:#1f5a43; --c-open-fg:#6ee7b7; --c-book-bg:rgba(43,184,162,.22); --c-conf-bg:#1d8f7e; --c-blk-bg:#26282d;
-  color-scheme: dark;
-}
 
-body { @apply bg-canvas font-sans text-sm text-fg antialiased; overflow-x: hidden; }
-input[type="checkbox"] { accent-color: var(--brand); width: 18px; height: 18px; }
-:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+body { @apply bg-canvas font-sans text-sm text-fg antialiased; overflow-x: hidden; line-height: 1.45; }
+input[type="checkbox"] { accent-color: var(--rc-ink); width: 18px; height: 18px; }
+:focus-visible { outline: 2px solid var(--rc-ink); outline-offset: 2px; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 0; }
-.page-rise { animation: rise .35s cubic-bezier(.2,.7,.2,1); }
-@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.page-rise { animation: rc-rise .4s var(--rc-ease-enter) both; }
 
-/* live call card: pulse (ringing, talking) and waveform (Alex speaking) */
-.pulse { display:inline-block; width:8px; height:8px; border-radius:50%; background:#10b981; margin-right:6px; animation:pulse 1.4s ease-out infinite; }
-.pulse.ring { background:#0ea5e9; animation-duration:.9s; }
-@keyframes pulse { 0% { box-shadow:0 0 0 0 rgba(16,185,129,.55); } 100% { box-shadow:0 0 0 9px rgba(16,185,129,0); } }
-.pulse.ring { animation-name: pulse-ring; }
-@keyframes pulse-ring { 0% { box-shadow:0 0 0 0 rgba(14,165,233,.55); } 100% { box-shadow:0 0 0 9px rgba(14,165,233,0); } }
+/* live call card: pulse (ringing, talking) and waveform (agent speaking) */
+.pulse { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--rc-live); margin-right:6px; animation:rc-pulse 1.8s ease-out infinite; }
+.pulse.ring { background:var(--rc-info); }
 .wave { display:inline-flex; gap:2px; align-items:center; height:14px; margin-left:6px; }
-.wave i { width:3px; background:var(--brand); border-radius:2px; animation:wave 1s ease-in-out infinite; }
-.wave i:nth-child(2) { animation-delay:.15s; } .wave i:nth-child(3) { animation-delay:.3s; } .wave i:nth-child(4) { animation-delay:.45s; }
-@keyframes wave { 0%,100% { height:4px; } 50% { height:14px; } }
+.wave i { width:3px; height:14px; background:var(--rc-ink); border-radius:2px; transform-origin:center; animation:rc-wave 1.1s ease-in-out infinite; }
+.wave i:nth-child(2) { animation-delay:-.3s; } .wave i:nth-child(3) { animation-delay:-.65s; } .wave i:nth-child(4) { animation-delay:-.15s; }
 
-table tbody tr { transition: background-color .15s; }
-table tbody tr:hover { background: var(--soft); }
+table tbody tr { transition: background-color var(--rc-dur-hover) var(--rc-ease-standard); }
+table tbody tr:hover { background: var(--rc-row-hover); }
 table tbody tr:last-child > td { border-bottom: 0; }
 table.bare tbody tr:hover { background: transparent; }
 
-/* rail on small screens: horizontal strip */
-.rail-scroll { scrollbar-width: none; }
-.rail-scroll::-webkit-scrollbar { display: none; }
+/* Sidebar logo motion: middle bar grows from the left, short bars slide in, wordmark fades in (on load and hover). */
+@keyframes rc-lb1 { from { transform: translateX(-7px); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes rc-lb2 { from { transform: scaleX(.15) } to { transform: none } }
+@keyframes rc-lb3 { from { transform: translateX(7px); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes rc-word { from { opacity: 0; transform: translateX(-4px) } to { opacity: 1; transform: none } }
+.rc-logo .lb1, .rc-logo .lb2, .rc-logo .lb3 { transform-box: fill-box; }
+.rc-logo .lb2 { transform-origin: left center; animation: rc-lb2 .55s var(--rc-ease-enter) both; }
+.rc-logo .lb1 { animation: rc-lb1 .5s var(--rc-ease-enter) .15s both; }
+.rc-logo .lb3 { animation: rc-lb3 .5s var(--rc-ease-enter) .15s both; }
+.rc-logo .lw { animation: rc-word .4s var(--rc-ease-enter) .35s both; }
+.rc-logo:hover .lb1, .rc-logo:hover .lb3 { animation-delay: 0s; animation-name: rc-lb1-h; }
+.rc-logo:hover .lb3 { animation-name: rc-lb3-h; }
+.rc-logo:hover .lb2 { animation-name: rc-lb2-h; }
+@keyframes rc-lb1-h { from { transform: translateX(-7px); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes rc-lb2-h { from { transform: scaleX(.15) } to { transform: none } }
+@keyframes rc-lb3-h { from { transform: translateX(7px); opacity: 0 } to { transform: none; opacity: 1 } }
+.rc-live-dot { animation: rc-pulse 1.8s ease-out infinite; }
+.rc-popover { animation: rc-pop .22s var(--rc-ease-enter) both; }
+.rc-banner { animation: rc-drop .32s var(--rc-ease-enter) .1s both; }
 
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+/* Bottom sheet (Tal mobile, phase 6) */
+@keyframes rc-sheet-up { from { transform: translateY(100%) } to { transform: none } }

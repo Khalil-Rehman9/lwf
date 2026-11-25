@@ -1,5 +1,5 @@
 "use server";
-import { createCampaign, pauseCampaign, resumeCampaign, stopCampaign, duplicateCampaign, eligiblePreview } from "@/lib/actions-core";
+import { createCampaign, pauseCampaign, resumeCampaign, stopCampaign, duplicateCampaign, eligiblePreview, skipCampaignLead } from "@/lib/actions-core";
 import { run, str, bool, type ActionResult } from "./_util";
 
 const list = (v: string) => v.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
@@ -24,4 +24,8 @@ export async function campaignStatusAction(fd: FormData): Promise<ActionResult> 
     if (op === "pause") await pauseCampaign(s, id); else if (op === "resume") await resumeCampaign(s, id); else if (op === "stop") await stopCampaign(s, id); else if (op === "duplicate") await duplicateCampaign(s, id);
     return { message: op === "duplicate" ? "Duplicated as a draft." : `Campaign ${op}d.`.replace("stopd", "stopped") };
   });
+}
+/** Calls to make → Skip one pending lead in one campaign. */
+export async function skipQueueAction(fd: FormData): Promise<ActionResult> {
+  return run(async (s) => { const r = await skipCampaignLead(s, str(fd, "campaignId"), str(fd, "leadId")); return { message: r.skipped ? "Skipped." : "Already called or skipped." }; });
 }

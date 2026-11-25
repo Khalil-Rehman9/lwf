@@ -117,7 +117,7 @@ export class RealEleven implements ElevenClient {
       const list = (await (await this.req("GET", "/v1/workspace/webhooks")).json()) as { webhooks?: { webhook_id: string; webhook_url: string; is_disabled?: boolean; auth_type?: string }[] };
       const found = (list.webhooks ?? []).find((w) => w.webhook_url === url && !w.is_disabled);
       if (found) return { webhookId: found.webhook_id, created: false, manualStep: secretHint };
-      const res = await this.req("POST", "/v1/workspace/webhooks", { settings: { auth_type: "hmac", name: "Alex post-call", webhook_url: url } });
+      const res = await this.req("POST", "/v1/workspace/webhooks", { settings: { auth_type: "hmac", name: "Reconnect post-call", webhook_url: url } });
       const j = (await res.json()) as { webhook_id?: string };
       if (!j.webhook_id) return { webhookId: null, created: false, manualStep: dashboard };
       // The signing secret is returned only once and is deliberately not logged or stored here.
@@ -128,13 +128,17 @@ export class RealEleven implements ElevenClient {
   }
 }
 
+export const END_CALL_WHEN = "End the call right after your single goodbye: when the booking or callback is confirmed, the homeowner declined, asked to be removed, said goodbye or thanks, or it is a voicemail. Never wait for another goodbye.";
 /** Body for agent create (POST) and update (PATCH). Exported for tests. */
 export function buildAgentPayload(s: AgentSpec) {
   const tools = s.tools.map((t) => ({
     type: "webhook", name: t.name, description: t.description,
     api_schema: { url: t.url, method: "POST", request_headers: { [t.secretHeader]: t.secret }, request_body_schema: { type: "object", properties: { conversation_id: { type: "string", dynamic_variable: "system__conversation_id" }, ...t.properties }, required: ["conversation_id", ...t.required] } },
   }));
-  const conversation_config = { agent: { first_message: s.firstMessage, prompt: { prompt: s.prompt, tools } } };
+  // end_call is ElevenLabs' built-in system tool: the only thing that actually hangs up. API-created agents do not get it by default,
+  // so without it the agent keeps saying goodbye until the homeowner hangs up.
+  const built_in_tools = { end_call: { type: "system", name: "end_call", description: END_CALL_WHEN, params: { system_tool_type: "end_call" } } };
+  const conversation_config = { agent: { first_message: s.firstMessage, prompt: { prompt: s.prompt, tools, built_in_tools } } };
   const platform_settings: Record<string, unknown> = {};
   if (s.dataCollection && Object.keys(s.dataCollection).length) platform_settings.data_collection = s.dataCollection;
   if (s.postCallWebhookId) platform_settings.workspace_overrides = { webhooks: { post_call_webhook_id: s.postCallWebhookId, events: ["transcript", "call_initiation_failure"], transcript_format: "json" } };
@@ -151,7 +155,7 @@ const PERSONAS: Record<Persona, { scenario: string; success: string; outcome: st
 export function simulationTestBody(persona: Persona, vars: Record<string, string | number | boolean>) {
   const p = PERSONAS[persona];
   return {
-    name: `alex-seed-${persona}`, type: "simulation", simulation_scenario: p.scenario, simulation_max_turns: 6, success_conditions: [p.success],
+    name: `reconnect-seed-${persona}`, type: "simulation", simulation_scenario: p.scenario, simulation_max_turns: 6, success_conditions: [p.success],
     dynamic_variables: vars, tool_mock_config: { mocking_strategy: "all", fallback_strategy: "raise_error" },
   };
 }
@@ -201,13 +205,13 @@ export class MockEleven implements ElevenClient {
   async getConversation(id: string) { return this.conversations.get(id) ?? null; }
   async getAudio(id: string) { return this.conversations.get(id)?.hasAudio ? { bytes: new Uint8Array([82, 73, 70, 70]), contentType: "audio/mpeg" } : null; }
   async simulateConversation(_agentId: string, persona: Persona, vars: Record<string, string | number | boolean>): Promise<ConversationData> {
-    this.simTests.add(`alex-seed-${persona}`); this.simRuns++;
+    this.simTests.add(`reconnect-seed-${persona}`); this.simRuns++;
     const name = String(vars.homeowner_first_name ?? "") || "there";
     const script: Record<Persona, [Turn[], string]> = {
-      warm: [[{ role: "agent", message: `Hi ${name}, this is Alex, an AI assistant for Tal at Light Work Finance. Is now an okay time?` }, { role: "user", message: "Sure, go ahead." }, { role: "agent", message: "Great, would Thursday work for a 10 minute call with Tal?" }, { role: "user", message: "Thursday works." }], "booked"],
-      busy: [[{ role: "agent", message: `Hi ${name}, this is Alex, an AI assistant for Tal at Light Work Finance. Is now an okay time?` }, { role: "user", message: "I'm busy, call me after 5." }], "callback"],
-      hostile: [[{ role: "agent", message: `Hi ${name}, this is Alex, an AI assistant for Tal at Light Work Finance. Is now an okay time?` }, { role: "user", message: "Take me off your list." }], "removed"],
-      voicemail: [[{ role: "agent", message: "Hi, this is Alex, an AI assistant calling for Tal at Light Work Finance. Please call us back." }], "voicemail"],
+      warm: [[{ role: "agent", message: `Hi ${name}, this is Reconnect, an AI assistant for Tal at Light Work Finance. Is now an okay time?` }, { role: "user", message: "Sure, go ahead." }, { role: "agent", message: "Great, would Thursday work for a 10 minute call with Tal?" }, { role: "user", message: "Thursday works." }], "booked"],
+      busy: [[{ role: "agent", message: `Hi ${name}, this is Reconnect, an AI assistant for Tal at Light Work Finance. Is now an okay time?` }, { role: "user", message: "I'm busy, call me after 5." }], "callback"],
+      hostile: [[{ role: "agent", message: `Hi ${name}, this is Reconnect, an AI assistant for Tal at Light Work Finance. Is now an okay time?` }, { role: "user", message: "Take me off your list." }], "removed"],
+      voicemail: [[{ role: "agent", message: "Hi, this is Reconnect, an AI assistant calling for Tal at Light Work Finance. Please call us back." }], "voicemail"],
     };
     const [transcript, outcome] = script[persona];
     return { conversationId: `sim_mock_${persona}`, status: "done", transcript, analysis: { transcript_summary: `Simulated ${persona} persona`, data_collection_results: { outcome: { value: outcome } } }, durationSec: 30, startedAtUnix: null, hasAudio: false };
