@@ -147,7 +147,7 @@ export async function reingest(s: Session, callId: string) { guard(s, "calls_man
 export async function refetchRecordingAction(s: Session, callId: string) { guard(s, "calls_manage"); const { refetchRecording } = await import("./calls"); return refetchRecording(callId); }
 
 export { callNow, callMe, startSeed } from "./dispatcher";
-export { createCampaign, pauseCampaign, resumeCampaign, stopCampaign, duplicateCampaign, eligiblePreview, campaignStats } from "./campaigns";
+export { createCampaign, pauseCampaign, resumeCampaign, stopCampaign, duplicateCampaign, eligiblePreview, campaignStats, skipCampaignLead } from "./campaigns";
 export { previewImport, commitImport } from "./leads-import";
 export { confirmBooking, cancelBooking, moveBooking, markNoShow, markDone, addBookingNote, bookManual, showBookingNumber } from "./booking";
 export { blockSlot, unblockSlot, addAvailabilityRule, removeAvailabilityRule, saveAvailabilityBatch } from "./availability";

@@ -17,7 +17,7 @@ import { furthestStep, stepTimes, STEP_KEYS, STEP_LABELS } from "./steps";
 import { clockPT, datePT, dayLabelPT, weekdayInitialPT } from "./format-pt";
 import { nextStep, whenShortPT } from "./next-step";
 
-const REAL_LEAD = dsql`(${schema.lead.sourceFile} is null or ${schema.lead.sourceFile} not in ('call_me','seed'))`;
+export const REAL_LEAD = dsql`(${schema.lead.sourceFile} is null or ${schema.lead.sourceFile} not in ('call_me','seed'))`;
 const dayStartUtc = (now: Date) => ptToUtc(ptParts(now).date, "00:00");
 export const PROGRESS_STEPS = STEP_KEYS.map((k) => STEP_LABELS[k]);
 
@@ -207,8 +207,8 @@ const OUTCOME_NAMES = { booked: "Booked with Tal", text_sent: "Text sent", callb
 // ---------- leads ----------
 export type LeadFilters = { zip?: string; city?: string; cellOnly?: boolean; status?: string; suppressed?: boolean; consent?: boolean; approved?: boolean; dnc?: boolean; search?: string; page?: number; pageSize?: number };
 // Qualified by hand: drizzle renders a column unqualified in a single-table query, which would resolve to dnc.phone_e164 inside the subquery.
-const DNC_EXISTS = dsql`exists (select 1 from dnc d where d.phone_e164 = "lead"."phone_e164")`;
-function leadWhere(f: LeadFilters): SQL | undefined {
+export const DNC_EXISTS = dsql`exists (select 1 from dnc d where d.phone_e164 = "lead"."phone_e164")`;
+export function leadWhere(f: LeadFilters): SQL | undefined {
   const q = f.search?.trim(); const digits = q?.replace(/\D/g, "");
   return and(
     REAL_LEAD, f.zip ? eq(schema.lead.zip, f.zip) : undefined, f.city ? dsql`lower(${schema.lead.city}) = ${f.city.toLowerCase()}` : undefined,
