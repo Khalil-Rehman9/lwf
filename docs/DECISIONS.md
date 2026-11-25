@@ -47,3 +47,11 @@
     - Move booking (Call detail) offers open slots for the next 14 days. Re-fetch recording moved to the ⋯ menu.
     - Drawers render in a portal on `<body>` (the page-rise animation otherwise traps `position: fixed` inside the main panel).
     - Failed login: throttle check and password check run in parallel; one query checks both limits and one insert records the failure (was 2 queries + 2 locked transactions).
+26. **Reconnect redesign, phase 7 (Leads, Lead detail, Calls to make, Campaigns):**
+    - Lead eligibility (`src/lib/read-leads.ts`): first match wins, in order Do not call, Suppressed, Landline, No consent, Max attempts, Cooldown. "Blocked" covers the first five. Cooldown counts as Callable (it clears by itself). The SQL `BLOCKED_SQL` mirrors the JS rule, and a test keeps them in step.
+    - Bulk bar: only Suppress and Add to DNC (existing per-lead functions, max 200 per call, each audited). "Add to campaign" is hidden because there is no backend for it yet.
+    - Notes stay one shared field (`lead.notes`); there is no note history and no migration.
+    - Upload Review step: the preview now returns skipped rows (row number, name and reason, never numbers). `mode=skipped` on `/api/leads/import` downloads them as CSV without saving anything.
+    - Calls to make (`src/lib/read-queue.ts`): pending rows of running campaigns in dispatcher order, with lead gates checked. Rows that would be skipped show as "Will skip · reason". Times are estimates (`~`): lines × average call length over 7 days (+1 min, 2–15 min, default 6), inside the calling window. When the dialer is off or the kill switch is on, the page shows "paused" and gives no estimate. Self-contained; merge with phase 5's `queuePreview` later.
+    - Skip (operator/admin): new `skipCampaignLead` sets a pending row to `skipped` (`manual_skip`) and writes an audit entry.
+    - Campaign "pattern" note needs both scripts and a gap over 10 points in text-sent rate per answered call; under 30 answered calls it is marked early.

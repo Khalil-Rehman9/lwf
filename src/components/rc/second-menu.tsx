@@ -9,8 +9,9 @@ export type MenuGroup = { key: string; label: string; dot: MenuItem["dot"]; item
 const DOT: Record<MenuItem["dot"], string> = { live: "var(--rc-ink)", warning: "var(--rc-warning)", success: "var(--rc-success)", danger: "var(--rc-danger)", neutral: "var(--rc-text-faint)" };
 const SHOW = 3;
 
-export function SecondMenu({ storeKey, title, count, chips, groups, activeId, searchLabel, footer }: {
+export function SecondMenu({ storeKey, title, count, chips, groups, activeId, searchLabel, footer, primary }: {
   storeKey: string; title: string; count: number; chips: { key: string; label: string; groups: string[] | null }[]; groups: MenuGroup[]; activeId?: string; searchLabel: string; footer?: ReactNode;
+  /** Optional primary action under the title (Upload leads, New campaign). */ primary?: ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [chip, setChip] = useState(chips[0]?.key); const [q, setQ] = useState("");
@@ -38,6 +39,7 @@ export function SecondMenu({ storeKey, title, count, chips, groups, activeId, se
         <button type="button" onClick={toggle} aria-label={`Hide ${title.toLowerCase()} menu`} title="Hide menu" className="flex size-8 items-center justify-center rounded-rc-control text-rc-text-2 hover:bg-rc-canvas hover:text-rc-text"><PanelLeftClose className="size-4" aria-hidden="true" /></button>
       </div>
       <div className="flex flex-col gap-2.5 px-3.5 pb-2.5">
+        {primary}
         <label className="flex h-9 items-center gap-2 rounded-full bg-rc-subtle px-3 focus-within:ring-2 focus-within:ring-rc-ink">
           <Search className="size-3.5 shrink-0 text-rc-muted" aria-hidden="true" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={searchLabel} aria-label={searchLabel} className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-rc-faint" />
