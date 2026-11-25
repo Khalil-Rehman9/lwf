@@ -42,6 +42,7 @@ export function Header({ state, notices }: { state: ShellState; notices: Notice[
 }
 
 const TONE_DOT = { danger: "bg-rc-danger", warning: "bg-rc-warning", info: "bg-rc-ink" } as const;
+const SEEN_KEY = "rc-notices-seen";
 /** Bell: opens the list of things that need attention (the count is the dot). Esc, a click outside or picking an item closes it. */
 function NotificationBell({ notices }: { notices: Notice[] }) {
   const [open, setOpen] = useState(false); const box = useRef<HTMLDivElement>(null); const btn = useRef<HTMLButtonElement>(null); const path = usePathname();
@@ -54,12 +55,22 @@ function NotificationBell({ notices }: { notices: Notice[] }) {
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
   }, [open]);
   const n = notices.length;
+  // The red count only covers notices not opened yet. A notice counts again when its text changes (for example 3 failed calls become 4) or after it went away and came back.
+  const [seen, setSeen] = useState<string[] | null>(null);
+  const sigs = notices.map((x) => `${x.id}|${x.title}`).join("\n");
+  useEffect(() => { try { const raw = localStorage.getItem(SEEN_KEY); setSeen(raw ? (JSON.parse(raw) as string[]) : []); } catch { setSeen([]); } }, []);
+  useEffect(() => {
+    if (!open) return;
+    const all = sigs ? sigs.split("\n") : []; setSeen(all);
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify(all)); } catch { /* private mode: the dot just comes back on the next visit */ }
+  }, [open, sigs]);
+  const fresh = seen === null ? 0 : notices.filter((x) => !seen.includes(`${x.id}|${x.title}`)).length;
   return (
     <div ref={box} className="relative" onBlur={(e) => { if (open && !box.current?.contains(e.relatedTarget as Node | null)) setOpen(false); }}>
-      <button ref={btn} type="button" aria-label={n ? `Notifications, ${n} need attention` : "Notifications, nothing needs attention"} aria-haspopup="true" aria-expanded={open} aria-controls="rc-notices" onClick={() => setOpen((o) => !o)}
-        className="relative flex h-8 w-8 items-center justify-center rounded-rc-control border border-rc-border bg-rc-surface text-rc-text hover:bg-rc-canvas">
+      <button ref={btn} type="button" aria-label={fresh ? `Notifications, ${fresh} new` : n ? "Notifications, nothing new" : "Notifications, nothing needs attention"} aria-haspopup="true" aria-expanded={open} aria-controls="rc-notices" onClick={() => setOpen((o) => !o)}
+        className="relative flex h-8 w-8 items-center justify-center max-md:h-11 max-md:w-11 rounded-rc-control border border-rc-border bg-rc-surface text-rc-text hover:bg-rc-canvas">
         <Bell {...ic} />
-        {n > 0 && <span aria-hidden className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rc-danger px-1 font-mono text-[10px] font-semibold leading-none text-white">{n > 9 ? "9+" : n}</span>}
+        {fresh > 0 && <span aria-hidden className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rc-danger px-1 font-mono text-[10px] font-semibold leading-none text-white">{fresh > 9 ? "9+" : fresh}</span>}
       </button>
       {open && (
         <div id="rc-notices" role="region" aria-label="Notifications" className="rc-popover absolute right-0 top-10 z-40 w-[340px] max-w-[calc(100vw-24px)] rounded-rc-card border border-rc-border bg-rc-surface p-1.5 shadow-rc-pop">

@@ -67,7 +67,7 @@ export function WaveformPlayer({ seed, bars = 80, markers = [], size = "md" }: {
     <div className="flex flex-col gap-1">
       <div className={`flex items-center gap-3 ${sm ? "" : "max-sm:flex-wrap"}`}>
         <button type="button" onClick={() => { setTouched(true); toggle(); }} disabled={disabled} aria-label={playing ? "Pause" : "Play"}
-          className={`flex shrink-0 items-center justify-center rounded-full bg-rc-ink text-rc-on-ink transition-transform active:scale-[.95] disabled:bg-rc-track disabled:text-rc-faint ${sm ? "size-[38px]" : "size-10"}`}>
+          className={`flex shrink-0 items-center justify-center rounded-full bg-rc-ink text-rc-on-ink transition-transform active:scale-[.95] disabled:bg-rc-track disabled:text-rc-faint ${sm ? "size-[38px] max-md:size-11" : "size-10 max-md:size-11"}`}>
           {playing ? <Pause className="size-4" fill="currentColor" aria-hidden="true" /> : <Play className="ml-0.5 size-4" fill="currentColor" aria-hidden="true" />}
         </button>
         <div className={`min-w-0 flex-1 ${sm ? "" : "max-sm:basis-[calc(100%-52px)]"}`}>

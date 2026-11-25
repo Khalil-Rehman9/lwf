@@ -154,6 +154,7 @@
 - **Skip link and landmarks:** "Skip to content" first in the app shell, targets `main#main-content`; `/tal` is wrapped in `main`.
 - **Tap targets:** 44 px minimum below `md` for buttons, chips, segments, switches, Show, Call script radios, banner links, menu button. Desktop sizes unchanged. Not changed: text inputs (36 px), inline links inside sentences, calendar time-grid blocks (30-minute slots, a 44 px height would break the grid).
 - **Save errors:** availability editor uses `role="alert"` when a save fails.
+- **Tap targets, second look (R2):** the notification bell (32 px), the Script A/B radios in Script tests (24 px) and the play button (38 px) were still under 44 px at 390 px; they are now `max-md:` 44 px. Still under 44 px on purpose: selects and text inputs, inline links, calendar slot buttons.
 
 ## Waiting for Vincent (not changed, spec gaps found in review)
 

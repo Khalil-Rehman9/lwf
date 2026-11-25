@@ -138,7 +138,10 @@ const handlers: { [K in ToolName]: (ctx: Ctx, args: z.infer<(typeof schemas)[K]>
     const refused = await db.transaction(async (tx) => {
       // Same guard as the Floor callback: a booking or removal made earlier in this call must not be undone.
       const [cur] = await tx.select({ status: schema.lead.status, suppressed: schema.lead.suppressed }).from(schema.lead).where(eq(schema.lead.id, lead.id)).for("update");
-      if (!cur || cur.status === "booked" || cur.status === "removed" || cur.suppressed) return true;
+      // A Call me or seed lead is a reusable test lead that is already booked from earlier tests: only a booking made in this very call blocks the callback.
+      const demo = call.source === "call_me" || call.source === "seed";
+      const [bookedHere] = demo ? await tx.select({ id: schema.booking.id }).from(schema.booking).where(eq(schema.booking.callId, call.id)).limit(1) : [];
+      if (!cur || cur.suppressed || (demo ? !!bookedHere : cur.status === "booked" || cur.status === "removed")) return true;
       await tx.update(schema.lead).set({ nextCallAt: at, status: "callback", notes: note ? dsql`coalesce(${schema.lead.notes} || E'\n', '') || ${`callback: ${note}`}` : schema.lead.notes }).where(eq(schema.lead.id, lead.id));
       await tx.update(schema.campaignLead).set({ state: "pending", skipReason: null }).where(and(eq(schema.campaignLead.leadId, lead.id), dsql`${schema.campaignLead.state} in ('done','pending','queued','dialing')`));
       await tx.update(schema.call).set({ analysis: dsql`coalesce(${schema.call.analysis}, '{}'::jsonb) || ${JSON.stringify({ callback_note: note })}::jsonb` }).where(eq(schema.call.id, call.id));

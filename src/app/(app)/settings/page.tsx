@@ -281,7 +281,7 @@ export default async function SettingsPage() {
                     {(["A", "B"] as const).map((vv) => (
                       <label key={vv} className="cursor-pointer">
                         <input type="radio" name="variant" value={vv} defaultChecked={vv === "A"} disabled={!can(s.role, "call_now")} className="peer sr-only" />
-                        <span className="inline-flex h-6 w-7 items-center justify-center rounded-[5px] font-mono text-xs font-semibold text-rc-text-2 peer-checked:bg-rc-surface peer-checked:text-rc-text peer-checked:shadow-[0_0_0_1px_var(--rc-border)] peer-focus-visible:ring-2 peer-focus-visible:ring-rc-ink">{vv}</span>
+                        <span className="inline-flex h-6 w-7 max-md:h-11 max-md:w-11 items-center justify-center rounded-[5px] font-mono text-xs font-semibold text-rc-text-2 peer-checked:bg-rc-surface peer-checked:text-rc-text peer-checked:shadow-[0_0_0_1px_var(--rc-border)] peer-focus-visible:ring-2 peer-focus-visible:ring-rc-ink">{vv}</span>
                       </label>
                     ))}
                   </span>

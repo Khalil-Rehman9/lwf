@@ -44,7 +44,9 @@ describe("notification list", () => {
 describe("bell and search wiring", () => {
   const header = read("components/shell/header.tsx"); const side = read("components/shell/sidebar.tsx");
   it("bell is a real button with count label, Esc and outside click", () => {
-    expect(header).toContain("aria-expanded={open}"); expect(header).toContain("need attention"); expect(header).toContain("Nothing needs attention.");
+    expect(header).toContain("aria-expanded={open}"); expect(header).toContain("nothing needs attention"); expect(header).toContain("Nothing needs attention.");
+    expect(header, "opening the bell marks the notices as seen so the red count clears").toContain('SEEN_KEY');
+    expect(header, "a notice whose text changed counts as new again").toContain("`${x.id}|${x.title}`");
     expect(header).toContain('e.key === "Escape"'); expect(header).toContain('addEventListener("mousedown", away)');
     expect(header, "static bell is gone").not.toContain("No notifications yet");
   });

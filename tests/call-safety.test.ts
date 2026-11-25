@@ -88,6 +88,19 @@ describe("schedule_callback cannot undo a booking or a removal made in the same 
     expect(await leadById(lead.id)).toMatchObject({ status: "booked", nextCallAt: null });
     expect((await callById(call.id)).outcome).toBe("booked");
   });
+  it("a Call me test lead booked in an earlier test call still gets its callback", async () => {
+    const lead = await mkLead(); await db.update(schema.lead).set({ status: "booked" }).where(eq(schema.lead.id, lead.id));
+    const call = await mkCall(lead, { source: "call_me" });
+    const r = await tool(call.elevenConversationId!, "schedule_callback", { datetime: "2026-12-09T17:30:00", note: "later" });
+    expect(r.body, "an old booking on a reusable test lead must not block a callback test").toMatchObject({ ok: true });
+    expect(await leadById(lead.id)).toMatchObject({ status: "callback" });
+  });
+  it("a Call me test lead booked in this very call still gets no callback", async () => {
+    const lead = await mkLead(); const call = await mkCall(lead, { source: "call_me" });
+    expect((await tool(call.elevenConversationId!, "book_appointment", { slot: (call.offeredSlots as string[])[0] })).body).toMatchObject({ ok: true });
+    const r = await tool(call.elevenConversationId!, "schedule_callback", { datetime: "2026-12-09T17:30:00" });
+    expect(r.body, "a booking made in this call must not be undone").toMatchObject({ ok: false, error: "not_allowed" });
+  });
   it("after add_to_dnc the lead stays removed and is not put back in the queue", async () => {
     const lead = await mkLead(); const camp = await campaignOf("a"); const call = await mkCall(lead, { campaignId: camp.id });
     await tool(call.elevenConversationId!, "add_to_dnc");

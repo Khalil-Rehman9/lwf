@@ -127,9 +127,14 @@ export class RealEleven implements ElevenClient {
   }
   async upsertAgent(s: AgentSpec) {
     const body = buildAgentPayload(s);
-    if (s.existingAgentId) { await this.req("PATCH", `/v1/convai/agents/${s.existingAgentId}`, body); return { agentId: s.existingAgentId }; }
-    const res = await this.req("POST", "/v1/convai/agents/create", body);
-    return { agentId: ((await res.json()) as { agent_id: string }).agent_id };
+    let agentId = s.existingAgentId;
+    if (agentId) await this.req("PATCH", `/v1/convai/agents/${agentId}`, body);
+    else agentId = ((await (await this.req("POST", "/v1/convai/agents/create", body)).json()) as { agent_id: string }).agent_id;
+    // ElevenLabs drops built_in_tools when it arrives together with tools, so send it on its own and read it back: an agent without end_call never hangs up.
+    await this.req("PATCH", `/v1/convai/agents/${agentId}`, { conversation_config: { agent: { prompt: { built_in_tools: body.conversation_config.agent.prompt.built_in_tools } } } });
+    const got = (await (await this.req("GET", `/v1/convai/agents/${agentId}`)).json()) as { conversation_config?: { agent?: { prompt?: { built_in_tools?: { end_call?: unknown } } } } };
+    if (!got.conversation_config?.agent?.prompt?.built_in_tools?.end_call) throw new Error(`ElevenLabs did not keep the end_call system tool on agent ${agentId}: it would never hang up`);
+    return { agentId };
   }
   async ensurePostCallWebhook(url: string): Promise<WebhookSetup> {
     const dashboard = `In the ElevenLabs dashboard (Agents > Settings > Post-call webhook) create an HMAC webhook for ${url}, select it as the workspace post-call webhook, and copy its signing secret into ELEVENLABS_WEBHOOK_SECRET.`;

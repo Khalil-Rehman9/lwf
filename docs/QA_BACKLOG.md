@@ -32,7 +32,7 @@ Lượt 2 (mục 30, 478 test):
 
 Lượt 3 (mục 31, test trong `tests/`): N-01, N-02, N-03, N-04; prompt đề xuất 1 đến 12 của R (cần `agents:sync`; không làm gộp A/B); P-02 (kiểm lại), P-03, P-07, P-08, P-09 (đã có từ lượt 2), P-10, P-11, P-12, P-13, P-14; Floor kẹt "Ending…"; cảnh báo hết credit ElevenLabs (Health, banner, dừng dispatcher, thông báo Call me).
 
-Lượt 3, giao diện (DECISIONS "Layout, accessibility, stat windows"): B-12 (Leads vừa 1280, skip link, `main` ở /tal, tap target 44 px dưới md, role=alert); B-14 (ghi rõ khoảng thời gian ở Settings và Calls, tỉ lệ booked theo script chỉ tính cuộc đã kết thúc).
+Lượt 3, giao diện (DECISIONS "Layout, accessibility, stat windows"): B-12 (Leads vừa 1280, skip link, `main` ở /tal, tap target 44 px dưới md, role=alert; R2 sửa thêm chuông, radio Script A/B và nút Play còn dưới 44 px); B-14 (ghi rõ khoảng thời gian ở Settings và Calls, tỉ lệ booked theo script chỉ tính cuộc đã kết thúc).
 
 Kiểm chứng prompt: chạy `pnpm agents:sync`, rồi giả lập hội thoại lại các kịch bản E1 đến E13 trên agent mới.
 

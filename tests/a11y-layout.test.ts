@@ -27,6 +27,11 @@ describe("tap targets on small screens", () => {
     expect(read("components/rc/switch.tsx"), "flag switches").toContain("max-md:min-h-11 max-md:min-w-11");
     expect(read("app/(app)/leads/_components/controls.tsx"), "Show button").toContain("max-md:h-11 max-md:min-w-11");
   });
+  it("bell, Script test radios and play button are 44px below md", () => {
+    expect(read("components/shell/header.tsx"), "notification bell").toContain("max-md:h-11 max-md:w-11");
+    expect(read("app/(app)/settings/page.tsx"), "Script A/B radios in Script tests").toContain("max-md:h-11 max-md:w-11");
+    expect(read("components/rc/player.tsx"), "play button").toContain("max-md:size-11");
+  });
   it("Tal page controls are 44px", () => {
     const tal = read("app/tal/page.tsx");
     expect(tal, "Day/List toggle").toContain("h-11 min-w-11");
