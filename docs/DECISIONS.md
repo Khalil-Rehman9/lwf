@@ -56,3 +56,14 @@
     - Health: heartbeat (48 half hours), last 10 cron runs, next-run countdown from `vercel.json` intervals, hourly errors are computed on read. Audit log moved into Health `#audit` with category chips (Settings, Campaigns, Do not call, Users, Agent) and CSV (admin only).
     - QA: range Last 7 / 30 days / All (default 7 days); "All 4 pass" trend is per PT day.
     - Account: "Password changed" = the caller's own latest `user.password_change` audit row. Password rules/strength are a shared pure module (`lib/password-rules.ts`); server limits unchanged.
+
+24. **Reconnect redesign, phase 5 (Floor):**
+    - Read models in `src/lib/read-floor.ts`; `floorView` = old `floorSnapshot` payload + new blocks, so `/api/floor` only grew. Poll every 3 s (visible tab).
+    - Queue preview = dispatcher's query and order (due callbacks, then FIFO) + its lead-level gates (DNC, suppressed, consent in LIVE, busy, attempts/cooldown, landline + script A). Global gates only move the ETA: `start + position / maxConcurrent × avg call length (7 days, dial to hang-up; 90 s fallback)`; start = now or the next calling-hours opening; no ETA while kill switch / dialer off / paused. Try = `lead.attempts + 1`.
+    - Pause/Resume: new setting `dialerPaused` (key/value table, no migration). Stops the dispatcher only; Call now / Call me still work. Permission `campaign_manage` (admin, operator), audited via `setSetting`.
+    - End call: `calls_manage`, Twilio `calls(sid).update({status: "completed"})` (mock records it), `call.endedBy = "operator"`, audit `call.end`. The tile shows "Ending…" until the status webhook (or reconciler) ends the call. Calls without a Twilio SID yet cannot be ended.
+    - Listen in / Hand to Tal: shown disabled ("Not available yet"); need a provider spike. No live transcript: it only arrives after the call, so the live panel/drawer shows step + timer and says so.
+    - "Line n" = order of start among calls holding a line (DB has no line concept).
+    - System drawer: 5 items with the last signal time (no latency). Phone lines/Voice agent warn only when a call is live and neither Twilio nor ElevenLabs was heard for 10 min (ElevenLabs reports at call end). Calendar is internal (last booking); Lead sync = last upload.
+    - Callback drawer: 4 slot chips (quarter hour, 30 min apart, inside calling hours); Schedule sets `lead.status = callback, next_call_at` (`leads_manage`, audit `lead.callback`). Queued panel Skip sets `campaign_lead.state = skipped, skip_reason = manual` (`campaign_manage`, audit `campaign.skip_lead`); `/queue` can reuse `src/lib/floor-ops.ts`.
+    - New call drawer = the old "Test Reconnect on your phone" form (`callMeAction`): dials only the typed number; no homeowner search.

@@ -39,7 +39,7 @@ export async function floorSnapshot(s: Session, now = new Date()) {
     const tr = Array.isArray(c.transcript) ? (c.transcript as { role: string; message: string }[]) : [];
     const lastAgent = [...tr].reverse().find((x) => x.role === "agent")?.message ?? null;
     return {
-      id: c.id, leadName: l.ownerNames, city: l.city, status: c.status, stale: isStale(c, settings, now), elapsedSec: elapsed, variant: c.variant, source: c.source, campaign: cmp,
+      id: c.id, leadId: l.id, startedAt: (c.startedAt ?? c.createdAt).toISOString(), leadName: l.ownerNames, city: l.city, status: c.status, stale: isStale(c, settings, now), elapsedSec: elapsed, variant: c.variant, source: c.source, campaign: cmp,
       progressStep: step, progressSteps: PROGRESS_STEPS, lastAgentLine: lastAgent ? maskPhonesInText(lastAgent) : null, dialed: maskPhone(c.dialedNumber), testPhone: c.mode === "test", href: `/calls/${c.id}`,
     };
   });
