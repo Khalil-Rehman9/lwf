@@ -7,8 +7,8 @@ import { InputError } from "./dispatcher";
 import { UnauthorizedError } from "./rbac";
 import { clearFailures, isRateLimited, recordFailure } from "./rate-limit";
 
-export const PASSWORD_MIN = 12;
-export const PASSWORD_MAX = 128;
+import { PASSWORD_MAX, PASSWORD_MIN } from "./password-rules";
+export { PASSWORD_MAX, PASSWORD_MIN };
 export const PASSWORD_LIMIT = { max: 5, windowMs: 15 * 60_000 } as const;
 const limitKey = (userId: string) => `pwchange:user:${userId}`;
 

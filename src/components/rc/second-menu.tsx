@@ -9,8 +9,8 @@ export type MenuGroup = { key: string; label: string; dot: MenuItem["dot"]; item
 const DOT: Record<MenuItem["dot"], string> = { live: "var(--rc-ink)", warning: "var(--rc-warning)", success: "var(--rc-success)", danger: "var(--rc-danger)", neutral: "var(--rc-text-faint)" };
 const SHOW = 3;
 
-export function SecondMenu({ storeKey, title, count, chips, groups, activeId, searchLabel, footer }: {
-  storeKey: string; title: string; count: number; chips: { key: string; label: string; groups: string[] | null }[]; groups: MenuGroup[]; activeId?: string; searchLabel: string; footer?: ReactNode;
+export function SecondMenu({ storeKey, title, count, chips, groups, activeId, searchLabel, footer, limit = SHOW }: {
+  limit?: number; storeKey: string; title: string; count: number; chips: { key: string; label: string; groups: string[] | null }[]; groups: MenuGroup[]; activeId?: string; searchLabel: string; footer?: ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [chip, setChip] = useState(chips[0]?.key); const [q, setQ] = useState("");
@@ -55,7 +55,7 @@ export function SecondMenu({ storeKey, title, count, chips, groups, activeId, se
         {shown.every((g) => g.items.length === 0) && <p className="px-2 py-6 text-center text-[13px] text-rc-muted">{q ? "No matches." : "Nothing here."}</p>}
         {shown.filter((g) => g.items.length > 0).map((g) => {
           const isOpen = open[g.key] ?? true; const all = more[g.key] || q.trim() !== "";
-          const items = all ? g.items : g.items.slice(0, SHOW);
+          const items = all ? g.items : g.items.slice(0, limit);
           return (
             <section key={g.key} className="mt-1.5">
               <button type="button" onClick={() => setOpen((o) => ({ ...o, [g.key]: !isOpen }))} aria-expanded={isOpen}
@@ -75,7 +75,7 @@ export function SecondMenu({ storeKey, title, count, chips, groups, activeId, se
                       </Link>
                     </li>
                   ))}
-                  {!all && g.items.length > SHOW && <li><button type="button" onClick={() => setMore((m) => ({ ...m, [g.key]: true }))} className="ml-6 mt-1 h-7 rounded-full bg-rc-subtle px-3 text-[13px] font-medium hover:bg-rc-canvas">Show {g.items.length - SHOW} more</button></li>}
+                  {!all && g.items.length > limit && <li><button type="button" onClick={() => setMore((m) => ({ ...m, [g.key]: true }))} className="ml-6 mt-1 h-7 rounded-full bg-rc-subtle px-3 text-[13px] font-medium hover:bg-rc-canvas">Show {g.items.length - limit} more</button></li>}
                 </ul>
               )}
             </section>

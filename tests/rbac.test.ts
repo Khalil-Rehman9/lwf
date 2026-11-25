@@ -91,7 +91,7 @@ describe("server-side enforcement in every mutation", () => {
 
   it("mode: live needs the env layer too, and SMS needs readiness", async () => {
     const a = sess("admin");
-    await expect(actions.setMode(a, "live")).rejects.toThrow(/OUTBOUND_MODE/);
+    await expect(actions.setMode(a, "live", "LIVE")).rejects.toThrow(/OUTBOUND_MODE/);
     await expect(actions.setSmsEnabled(a, true)).rejects.toThrow(/readiness/);
     await actions.setTenDlcApproved(a, true);
     await actions.updateDialerSettings(a, { infoLink: "https://lwf.example/info", bookingLink: "https://lwf.example/book" });
