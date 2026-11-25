@@ -33,3 +33,8 @@
     - `furthest_step` and step times are computed on read (`src/lib/steps.ts`), no new column: no migration to run before deploy. Revisit if the campaign funnel (phase 7) needs it in SQL.
     - Permission step time is an estimate (homeowner "yes" after the agent asks to text, else 10 s before the number); the player marks it with `~`.
     - Waveform peaks are decoded in the browser only after the user presses play or seeks; before that a stable placeholder shape is shown.
+22. **Reconnect redesign, phase 3 (Sign in):**
+    - Username + password only (email/code tab not built). "Forgot?" and "No account?" are plain text: an admin resets passwords (`users:set-password`) and creates users.
+    - "Keep me signed in" (default on) = 12 h cookie; off = browser-session cookie. The JWT still expires after 12 h.
+    - The illustration's booking toast is static copy with no names; nothing from the DB is shown before sign-in.
+    - Two columns from 1100 px (where the handoff's flex-wrap stacks); below that a short dark band with logo + headline, no illustration.

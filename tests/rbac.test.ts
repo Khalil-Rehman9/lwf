@@ -138,6 +138,12 @@ describe("login and DB-backed rate limit", () => {
     const cookie = ok.headers.get("set-cookie") ?? ""; expect(cookie).toMatch(/HttpOnly/); expect(cookie).toMatch(/SameSite=Lax/);
     expect((await loginRoute(req("tal", "bad"))).status).toBe(401);
   });
+  it("'Keep me signed in' sets a 12 h cookie by default; unticked gives a browser-session cookie", async () => {
+    expect((await loginRoute(req("tal", "correct horse"))).headers.get("set-cookie")).toMatch(/Max-Age=43200/);
+    const r = new Request("http://x/api/auth/login", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": "9.9.9.8" }, body: JSON.stringify({ username: "tal", password: "correct horse", remember: false }) });
+    const res = await loginRoute(r); expect(res.status).toBe(200);
+    const cookie = res.headers.get("set-cookie") ?? ""; expect(cookie).toMatch(/HttpOnly/); expect(cookie).not.toMatch(/Max-Age/);
+  });
   it("locks the user after 5 failures even with the right password, and survives a new 'instance' (state is in the DB)", async () => {
     for (let i = 0; i < 5; i++) expect((await loginRoute(req("tal", "bad", `1.1.1.${i}`))).status).toBe(401);
     expect((await loginRoute(req("tal", "correct horse", "2.2.2.2"))).status).toBe(429);
