@@ -9,9 +9,9 @@ const TONES: Record<Tone, string> = {
 export function Badge({ tone = "neutral", children, title }: { tone?: Tone; children: ReactNode; title?: string }) {
   return <span title={title} className={`inline-flex min-h-6 items-center whitespace-nowrap rounded-full px-2.5 text-xs font-medium ${TONES[tone]}`}>{children}</span>;
 }
-export function Card({ title, actions, children, className = "" }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
+export function Card({ title, actions, children, className = "", id }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; id?: string }) {
   return (
-    <section className={`overflow-hidden rounded-card border border-border bg-card shadow-card ${className}`}>
+    <section id={id} className={`scroll-mt-4 overflow-hidden rounded-card border border-border bg-card shadow-card ${className}`}>
       {(title || actions) && (
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3.5 sm:px-5">
           <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-fg">{title}</h2>{actions}

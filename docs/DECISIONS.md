@@ -21,3 +21,9 @@
     - **Limitation:** JWTs are stateless, so other sessions of the same user stay valid until they expire (max 12 h). The caller gets a fresh cookie.
 19. **Demo seeds** moved off the removed `simulate-conversation` (HTTP 410 since 2026-10-31) to simulation tests: one reusable `alex-seed-<persona>` test (find by name, PUT current variables), `run-tests`, poll `test-invocations/{id}` (45 s cap under the 60 s function limit; timeout marks the seed failed). Tools are mocked.
     - **Limitation:** a run has no conversation id or analysis, so the id is `sim_<test_run_id>` and the outcome comes from the persona when the evaluation succeeds.
+20. **Reconnect redesign, phase 1 (shell):**
+    - Brand is Reconnect by ReStructure AI; "Alex" removed from UI text. Cookie `alex_session` kept (renaming signs everyone out).
+    - Light theme only; dark theme and its toggle removed.
+    - Tokens `--rc-*` (`src/styles/tokens.css`); legacy CSS vars map onto them until each page is redesigned.
+    - Bell shows no unread dot (no notification feed yet). Help & support is a placeholder. Preferences/Notifications in the account menu are disabled.
+    - `/queue` is an interim page (pending count only) until phase 4. Floor "Test Reconnect on your phone" card stays until phase 5.

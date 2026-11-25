@@ -16,7 +16,7 @@ export default async function DncPage() {
   const add = can(s.role, "dnc_add"); const del = can(s.role, "dnc_delete");
   return (
     <>
-      <PageHeader title="Do not call" sub="Numbers Alex must never dial or text. Sources: agent request, SMS STOP, manual, import." />
+      <PageHeader title="Do not call" sub="Numbers Reconnect never calls or texts. Sources: agent request, SMS STOP, manual, import." />
       {add && (
         <Card title="Add a number" className="mb-5">
           <ActionForm action={addDncAction} submit="Add to Do not call" resetOnSuccess>

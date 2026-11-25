@@ -76,7 +76,7 @@ export function FloorLive({ initial }: { initial: Snapshot }) {
                           <li key={s} aria-current={i === c.progressStep ? "step" : undefined} className={`rounded-full border px-2.5 py-0.5 text-xs ${i < c.progressStep ? "border-brand bg-brand text-white" : i === c.progressStep ? "border-brand font-semibold text-br-fg" : "border-border text-muted"}`}>{s}</li>
                         ))}
                       </ol>
-                      <p className="mt-3 min-h-10 flex-1 text-sm italic text-fg-secondary">{c.lastAgentLine ? `“${c.lastAgentLine}”` : <span className="text-muted not-italic">Alex has not spoken yet.</span>}</p>
+                      <p className="mt-3 min-h-10 flex-1 text-sm italic text-fg-secondary">{c.lastAgentLine ? `“${c.lastAgentLine}”` : <span className="text-muted not-italic">Reconnect has not spoken yet.</span>}</p>
                       <div className="mt-2 flex items-center justify-between text-xs text-muted"><span>{c.campaign ?? human(c.source)}</span><Link className="font-medium text-link hover:underline" href={c.href}>Open call</Link></div>
                     </li>
                   );

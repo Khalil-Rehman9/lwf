@@ -13,15 +13,15 @@ export default async function FloorPage() {
   try { snap = await floorSnapshot(s); } catch { failed = true; }
   return (
     <>
-      <PageHeader title="Floor" sub="Live view of Alex's calls. Times are Pacific." />
+      <PageHeader title="Floor" sub="Live view of Reconnect's calls. Times are Pacific." />
       {can(s.role, "call_now") && (
-        <Card title="Test Alex on your phone" className="mb-5">
+        <Card title="Test Reconnect on your phone" className="mb-5">
           <ActionForm action={callMeAction} submit="Call me" variant="primary" resetOnSuccess>
             <Label>Name<input name="name" required maxLength={80} placeholder="Your name" className={`${inputCls} w-44`} /></Label>
             <Label>Your number<input name="number" required inputMode="tel" autoComplete="off" placeholder="(555) 555-0100" className={`${inputCls} w-44`} /></Label>
             <Label>Script<select name="variant" className={inputCls}><option value="A">Script A (ask to text)</option><option value="B">Script B</option></select></Label>
           </ActionForm>
-          <p className="mt-2 text-xs text-muted">Alex dials only the number you type. The kill switch, mode and Do not call rules still apply.</p>
+          <p className="mt-2 text-xs text-muted">Reconnect dials only the number you type. The kill switch, mode and Do not call rules still apply.</p>
         </Card>
       )}
       {failed || !snap ? <ErrorBox>Could not load the floor. Refresh the page; if it keeps failing check the database connection.</ErrorBox> : <FloorLive initial={snap} />}

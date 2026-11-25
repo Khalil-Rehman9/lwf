@@ -1,30 +1,58 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/rbac";
-import { getSettings, effectiveMode, envFlags } from "@/lib/settings";
-import { Rail, Topbar, type NavItem } from "@/components/nav";
+import { healthView, shellView } from "@/lib/queries";
+import { Sidebar } from "@/components/shell/sidebar";
+import { Header, Banners, type ShellState } from "@/components/shell/header";
+import type { NavGroup } from "@/components/shell/nav-config";
 
 export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const s = await getSession();
   if (!s) redirect("/login");
-  let mode: "test" | "live" = "test"; let killSwitch = false; let dialerOff = false;
-  try { const st = await getSettings(); mode = effectiveMode(st); killSwitch = st.killSwitch; dialerOff = !envFlags().dialerEnabled; } catch { /* the pages show their own load errors */ }
-  const items: NavItem[] = [
-    { href: "/", label: "Floor", icon: "floor" }, { href: "/calls", label: "Calls", icon: "calls" }, { href: "/leads", label: "Leads", icon: "leads" },
-    { href: "/campaigns", label: "Campaigns", icon: "campaigns" }, { href: "/calendar", label: "Calendar", icon: "calendar" }, { href: "/dnc", label: "Do not call", icon: "dnc" },
-    { href: "/settings", label: "Settings", icon: "settings", badge: killSwitch ? { text: "!", warn: true } : undefined },
-    ...(can(s.role, "health_view") ? [{ href: "/health", label: "Health", icon: "health" }] : []),
-    ...(can(s.role, "qa_view") ? [{ href: "/qa", label: "QA", icon: "qa" }] : []),
+  // The pages show their own load errors; the shell falls back to no counts and a safe TEST state.
+  const [shell, health] = await Promise.all([
+    shellView(s).catch(() => null),
+    can(s.role, "health_view") ? healthView(s).catch(() => null) : Promise.resolve(null),
+  ]);
+  const c = shell?.counts;
+  const groups: NavGroup[] = [
+    { label: "Operate", items: [
+      { key: "floor", href: "/", label: "Floor" },
+      { key: "calls", href: "/calls", label: "Calls", count: c?.calls },
+      { key: "calendar", href: "/calendar", label: "Calendar", count: c?.calendar },
+    ] },
+    { label: "Pipeline", items: [
+      { key: "leads", href: "/leads", label: "Leads", count: c?.leads },
+      { key: "queue", href: "/queue", label: "Calls to make", count: c?.queue },
+      { key: "campaigns", href: "/campaigns", label: "Campaigns", count: c?.campaigns },
+    ] },
+    { label: "Compliance", items: [{ key: "dnc", href: "/dnc", label: "Do not call", count: c?.dnc }] },
   ];
+  if (can(s.role, "health_view") || can(s.role, "qa_view")) {
+    groups.push({ label: "Monitor", items: [
+      ...(can(s.role, "health_view") ? [{ key: "health" as const, href: "/health", label: "Health", status: health ? (health.ok ? "ok" as const : "warn" as const) : null }] : []),
+      ...(can(s.role, "qa_view") ? [{ key: "qa" as const, href: "/qa", label: "QA checks", count: c?.qaFailing }] : []),
+    ] });
+  }
+  const footer: NavGroup = { label: null, items: [
+    { key: "settings", href: "/settings", label: "Settings" },
+    { key: "integrations", href: "/settings#set-integrations", label: "Integrations & API" },
+    { key: "help", href: "#", label: "Help & support", placeholder: true },
+  ] };
+  const state: ShellState = { mode: shell?.mode ?? "test", killSwitch: shell?.killSwitch ?? false, smsEnabled: shell?.smsEnabled ?? true, smsHeld: shell?.smsHeld ?? 0 };
+
   return (
-    <div className="flex min-h-screen flex-col md:flex-row">
-      <Rail items={items} username={s.username} role={s.role} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar username={s.username} role={s.role} mode={mode} killSwitch={killSwitch} dialerOff={dialerOff} />
-        <main className="page-rise w-full max-w-[1280px] px-3 pb-10 pt-4 sm:px-4 md:pt-5">{children}</main>
-      </div>
+    <div className="flex min-h-screen bg-rc-canvas max-md:flex-col">
+      <Sidebar groups={groups} footer={footer} username={s.username} role={s.role} />
+      <main className="flex min-w-0 flex-1 p-2 md:pl-0">
+        <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-rc-panel border border-rc-border bg-rc-surface">
+          <Header state={state} />
+          <Banners state={state} />
+          <div className="w-full max-w-[1280px] p-5">{children}</div>
+        </div>
+      </main>
     </div>
   );
 }

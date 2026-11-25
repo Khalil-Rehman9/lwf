@@ -58,7 +58,7 @@ export function CalendarGrid({ days, times, slots, openOptions, canEdit }: { day
           <Card title={cur.label} actions={<Badge tone={TONE[cur.status]}>{human(cur.status)}</Badge>}>
             {cur.booking ? (
               <div className="flex flex-col gap-3 text-sm">
-                <div><div className="font-medium">{cur.booking.leadName ?? "Manual booking"}</div><div className="text-xs text-muted">{cur.booking.phone ?? "No phone"} · booked by {cur.booking.createdBy === "agent" ? "Alex" : "a person"}</div></div>
+                <div><div className="font-medium">{cur.booking.leadName ?? "Manual booking"}</div><div className="text-xs text-muted">{cur.booking.phone ?? "No phone"} · booked by {cur.booking.createdBy === "agent" ? "Reconnect" : "a person"}</div></div>
                 {cur.booking.notes && <p className="rounded bg-card-muted px-2 py-1 text-xs">{cur.booking.notes}</p>}
                 {canEdit && (
                   <>
@@ -91,10 +91,10 @@ export function CalendarGrid({ days, times, slots, openOptions, canEdit }: { day
                     <Label className="w-full">Reason (optional)<input name="note" maxLength={100} className={inputCls} /></Label>
                   </ActionForm>
                 </div>
-              ) : <p className="text-sm text-muted">Open for Alex to offer.</p>
+              ) : <p className="text-sm text-muted">Open for Reconnect to offer.</p>
             ) : (
               <div className="flex flex-col gap-2 text-sm">
-                <p className="text-muted">{cur.blockedBy === "holiday" ? "Holiday: blocked automatically." : "Blocked, so Alex will not offer it."}</p>
+                <p className="text-muted">{cur.blockedBy === "holiday" ? "Holiday: blocked automatically." : "Blocked, so Reconnect will not offer it."}</p>
                 {canEdit && !cur.past && cur.blockedBy !== "holiday" && (
                   <ActionForm action={unblockSlotAction} submit="Unblock" key={`u${cur.startAt}`}><input type="hidden" name="startAt" value={cur.startAt} /></ActionForm>
                 )}

@@ -284,3 +284,24 @@ export async function listCampaignsView(s: Session) {
   const { listCampaigns } = await import("./campaigns");
   return listCampaigns();
 }
+
+// ---------- app shell (sidebar counts, header chips, banners) ----------
+/** Cheap counts for the sidebar plus the state the header and banners need. Seeded and call-me demo rows are left out. */
+export async function shellView(s: Session, now = new Date()) {
+  guard(s, "view");
+  const settings = await getSettings();
+  const [calls, upcoming, leads, toMake, campaigns, dncN, qaFail, smsHeld] = await Promise.all([
+    db.select({ n: count() }).from(schema.call).where(eq(schema.call.isSeeded, false)),
+    db.select({ n: count() }).from(schema.booking).where(and(gte(schema.booking.startAt, now), inArray(schema.booking.status, ["booked", "confirmed", "moved"]))),
+    db.select({ n: count() }).from(schema.lead).where(REAL_LEAD),
+    db.select({ n: count() }).from(schema.campaignLead).innerJoin(schema.campaign, eq(schema.campaign.id, schema.campaignLead.campaignId)).where(and(eq(schema.campaign.status, "running"), eq(schema.campaignLead.state, "pending"))),
+    db.select({ n: count() }).from(schema.campaign).where(inArray(schema.campaign.status, ["draft", "running", "paused"])),
+    db.select({ n: count() }).from(schema.dnc),
+    db.select({ n: count() }).from(schema.call).where(and(eq(schema.call.isSeeded, false), QA_FAIL)),
+    db.select({ n: count() }).from(schema.sms).where(and(eq(schema.sms.direction, "out"), eq(schema.sms.status, "logged_only"))),
+  ]);
+  return {
+    counts: { calls: calls[0].n, calendar: upcoming[0].n, leads: leads[0].n, queue: toMake[0].n, campaigns: campaigns[0].n, dnc: dncN[0].n, qaFailing: qaFail[0].n },
+    mode: effectiveMode(settings), killSwitch: settings.killSwitch, smsEnabled: settings.smsEnabled, smsHeld: smsHeld[0].n,
+  };
+}

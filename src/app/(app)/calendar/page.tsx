@@ -35,7 +35,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const q = (o: number, v = view) => `/calendar?week=${o}&view=${v}`;
   return (
     <>
-      <PageHeader title="Tal's calendar" sub="Pacific time. 10-minute bookings; Alex only offers open slots.">
+      <PageHeader title="Tal's calendar" sub="Pacific time. 10-minute bookings; Reconnect only offers open slots.">
         <div role="group" aria-label="View" className="flex overflow-hidden rounded-full border border-field text-sm">
           <Link href={q(offset, "week")} aria-current={view === "week"} className={`inline-flex min-h-10 items-center px-4 font-medium hover:no-underline ${view === "week" ? "bg-brand text-white" : "bg-card hover:bg-card-muted"}`}>Week</Link>
           <Link href={q(offset, "list")} aria-current={view === "list"} className={`inline-flex min-h-10 items-center px-4 font-medium hover:no-underline ${view === "list" ? "bg-brand text-white" : "bg-card hover:bg-card-muted"}`}>List</Link>
@@ -58,8 +58,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         </div>
       )}
 
-      <Card title="Availability (what Alex may offer)" className="mt-6">
-        {!rules ? <ErrorBox>Could not load availability rules.</ErrorBox> : rules.length === 0 ? <Empty>No rules: Alex has nothing to offer.</Empty> : (
+      <Card title="Availability (what Reconnect may offer)" className="mt-6">
+        {!rules ? <ErrorBox>Could not load availability rules.</ErrorBox> : rules.length === 0 ? <Empty>No rules: Reconnect has nothing to offer.</Empty> : (
           <ul className="mb-4 divide-y divide-border text-sm">
             {rules.map((r) => (
               <li key={r.id} className="flex items-center justify-between gap-2 py-1.5">

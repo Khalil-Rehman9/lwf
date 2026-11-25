@@ -28,7 +28,7 @@ export default async function SettingsPage() {
     <>
       <PageHeader title="Settings" sub={`Signed in as ${s.username} (${s.role}). Controls you cannot use are disabled; the server checks again on every change.`} />
       <div className="grid gap-4 xl:grid-cols-2">
-        <Card title="Safety" className="xl:col-span-2">
+        <Card id="set-safety" title="Safety" className="xl:col-span-2">
           <Row title="Kill switch" hint="ON stops every dial and text. Operators and admins can turn it on; only admins can turn it off.">
             <ToggleSwitch action={killSwitchAction} on={st.killSwitch} label="Kill switch" danger disabled={killDisabled} title={killDisabled ? "Your role cannot change this" : undefined} confirm={st.killSwitch ? "Turn the kill switch OFF? Calls can dial again." : undefined} />
           </Row>
@@ -55,7 +55,7 @@ export default async function SettingsPage() {
           </Row>
         </Card>
 
-        <Card title="Dialer and links" className="xl:col-span-2">
+        <Card id="set-dialer" title="Dialer and links" className="xl:col-span-2">
           <ActionForm action={dialerAction} submit="Save dialer settings" variant="primary" disabled={!admin} reason="Admin only" className="flex flex-col items-start gap-3">
             <div className="flex flex-wrap items-end gap-3">
               <Num name="maxConcurrent" label="Max concurrent calls" v={st.maxConcurrent} disabled={!admin} /><Num name="minutesCapMonth" label="Minutes cap / month" v={st.minutesCapMonth} disabled={!admin} />
@@ -72,8 +72,8 @@ export default async function SettingsPage() {
           </ActionForm>
         </Card>
 
-        <Card title="Demo seeds">
-          <p className="mb-3 text-xs text-muted">Alex talks to a simulated homeowner. No phone line, no real booking. The kill switch and mode still apply.</p>
+        <Card id="set-tests" title="Script tests">
+          <p className="mb-3 text-xs text-muted">Reconnect talks to a simulated homeowner. No phone line, no real booking. The kill switch and mode still apply.</p>
           <div className="grid gap-2 sm:grid-cols-2">
             {([["warm", "Warm: books Thursday"], ["busy", "Busy: call back after 5"], ["hostile", "Hostile: take me off"], ["voicemail", "Voicemail greeting"]] as const).map(([p, label]) => (
               <ActionForm key={p} action={seedAction} submit="Run" disabled={!seedOk} className="flex flex-wrap items-center justify-between gap-2 rounded-field border border-border px-3 py-2.5" reason="Your role cannot place calls">
@@ -84,7 +84,7 @@ export default async function SettingsPage() {
           </div>
         </Card>
 
-        <Card title="Integrations">
+        <Card id="set-integrations" title="Integrations">
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
             <dt className="text-muted">ElevenLabs</dt><dd><Badge tone={v.integrations.elevenlabs.configured ? "good" : "bad"}>{v.integrations.elevenlabs.configured ? "Configured" : "Not configured"}</Badge>{v.env.mock && <> <Badge tone="warn">Mock providers</Badge></>}</dd>
             <dt className="text-muted">Agent A / B</dt><dd className="tabular-nums">{v.integrations.elevenlabs.agentA ?? "—"} / {v.integrations.elevenlabs.agentB ?? "—"}</dd>
@@ -98,7 +98,7 @@ export default async function SettingsPage() {
           <p className="mt-3 text-xs text-muted">IDs are masked. Secrets are never shown.</p>
         </Card>
 
-        <Card title="Agent versions" className="xl:col-span-2">
+        <Card id="set-agent" title="Agent versions" className="xl:col-span-2">
           {!can(s.role, "agent_versions") ? <Empty>Admin only.</Empty> : v.agentVersions.length === 0 ? <Empty>No agent versions yet. Run the agent sync.</Empty> : (
             <table className={tableCls}>
               <thead><tr>{["Script", "Version", "Prompt hash", "Agent", "Created (PT)", "State"].map((h) => <th key={h} scope="col" className={thCls}>{h}</th>)}</tr></thead>

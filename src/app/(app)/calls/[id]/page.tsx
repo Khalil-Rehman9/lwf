@@ -39,7 +39,7 @@ export default async function CallDetail({ params }: { params: Promise<{ id: str
                 {c.transcript.map((x, i) => (
                   <li key={i} className={`flex gap-3 text-sm ${x.role === "agent" ? "" : "flex-row-reverse"}`}>
                     <span className="w-14 shrink-0 text-xs tabular-nums text-muted">{x.timeInCallSecs != null ? fmtDuration(Math.round(x.timeInCallSecs)) : ""}</span>
-                    <div className={`max-w-[80%] rounded-field px-3 py-1.5 ${x.role === "agent" ? "bg-br-bg" : "bg-card-muted"}`}><div className="text-xs font-medium text-muted">{x.role === "agent" ? "Alex" : "Homeowner"}</div>{x.message}</div>
+                    <div className={`max-w-[80%] rounded-field px-3 py-1.5 ${x.role === "agent" ? "bg-br-bg" : "bg-card-muted"}`}><div className="text-xs font-medium text-muted">{x.role === "agent" ? "Reconnect" : "Homeowner"}</div>{x.message}</div>
                   </li>
                 ))}
               </ol>
@@ -63,7 +63,7 @@ export default async function CallDetail({ params }: { params: Promise<{ id: str
         </div>
         <div className="flex flex-col gap-4">
           <Card title="QA checks">
-            {!qa ? <Empty>Not graded (Alex did not speak).</Empty> : (
+            {!qa ? <Empty>Not graded (Reconnect did not speak).</Empty> : (
               <ul className="flex flex-col gap-2 text-sm">{Object.keys(QA_LABEL).map((k) => qa[k] && (
                 <li key={k}><div className="flex items-center justify-between"><span>{QA_LABEL[k]}</span><Badge tone={qa[k].pass ? "good" : "bad"}>{qa[k].pass ? "Pass" : "Fail"}</Badge></div>{!qa[k].pass && qa[k].evidence && <p className="mt-0.5 text-xs text-muted">{qa[k].evidence}</p>}</li>
               ))}</ul>
