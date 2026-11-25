@@ -60,3 +60,6 @@ table.bare tbody tr:hover { background: transparent; }
 .rc-live-dot { animation: rc-pulse 1.8s ease-out infinite; }
 .rc-popover { animation: rc-pop .22s var(--rc-ease-enter) both; }
 .rc-banner { animation: rc-drop .32s var(--rc-ease-enter) .1s both; }
+
+/* Bottom sheet (Tal mobile, phase 6) */
+@keyframes rc-sheet-up { from { transform: translateY(100%) } to { transform: none } }

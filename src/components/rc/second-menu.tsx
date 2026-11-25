@@ -4,13 +4,16 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ChevronDown, PanelLeftClose, PanelLeftOpen, Search, Table2 } from "lucide-react";
 
-export type MenuItem = { id: string; href: string; name: string; sub: string; dot: "live" | "warning" | "success" | "danger" | "neutral" };
+export type MenuItem = { id: string; href: string; name: string; sub: string; dot: "live" | "warning" | "success" | "danger" | "neutral"; tags?: string[] };
+/** A chip shows the listed groups (null = all) and, with `tag`, only items carrying that tag. */
+export type MenuChip = { key: string; label: string; groups: string[] | null; tag?: string };
 export type MenuGroup = { key: string; label: string; dot: MenuItem["dot"]; items: MenuItem[] };
 const DOT: Record<MenuItem["dot"], string> = { live: "var(--rc-ink)", warning: "var(--rc-warning)", success: "var(--rc-success)", danger: "var(--rc-danger)", neutral: "var(--rc-text-faint)" };
 const SHOW = 3;
 
-export function SecondMenu({ storeKey, title, count, chips, groups, activeId, searchLabel, footer }: {
-  storeKey: string; title: string; count: number; chips: { key: string; label: string; groups: string[] | null }[]; groups: MenuGroup[]; activeId?: string; searchLabel: string; footer?: ReactNode;
+export function SecondMenu({ storeKey, title, count, chips, groups, activeId, searchLabel, footer, header, primary }: {
+  storeKey: string; title: string; count: number; chips: MenuChip[]; groups: MenuGroup[]; activeId?: string; searchLabel: string; footer?: ReactNode;
+  /** Replaces the title row (the hide button stays). */ header?: ReactNode; /** Primary action under the title. */ primary?: ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [chip, setChip] = useState(chips[0]?.key); const [q, setQ] = useState("");
@@ -18,12 +21,12 @@ export function SecondMenu({ storeKey, title, count, chips, groups, activeId, se
   const key = `rc-second-${storeKey}`;
   useEffect(() => { try { setCollapsed(localStorage.getItem(key) === "1"); } catch { /* storage blocked */ } }, [key]);
   const toggle = () => setCollapsed((c) => { const n = !c; try { localStorage.setItem(key, n ? "1" : "0"); } catch { /* not saved */ } return n; });
-  const allowed = chips.find((c) => c.key === chip)?.groups ?? null;
+  const cur = chips.find((c) => c.key === chip); const allowed = cur?.groups ?? null; const tag = cur?.tag;
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return groups.filter((g) => !allowed || allowed.includes(g.key)).map((g) => ({ ...g, items: t ? g.items.filter((i) => i.name.toLowerCase().includes(t)) : g.items }));
-  }, [groups, allowed, q]);
-  const counts = (gs: string[] | null) => groups.filter((g) => !gs || gs.includes(g.key)).reduce((a, g) => a + g.items.length, 0);
+    return groups.filter((g) => !allowed || allowed.includes(g.key)).map((g) => ({ ...g, items: g.items.filter((i) => (!tag || i.tags?.includes(tag)) && (!t || i.name.toLowerCase().includes(t))) }));
+  }, [groups, allowed, tag, q]);
+  const counts = (c: MenuChip) => groups.filter((g) => !c.groups || c.groups.includes(g.key)).reduce((a, g) => a + g.items.filter((i) => !c.tag || i.tags?.includes(c.tag)).length, 0);
 
   if (collapsed) return (
     <aside aria-label={`${title} menu`} className="hidden w-11 shrink-0 flex-col items-center gap-2 rounded-rc-panel border border-rc-border bg-rc-surface py-3 min-[1100px]:flex">
@@ -34,10 +37,11 @@ export function SecondMenu({ storeKey, title, count, chips, groups, activeId, se
   return (
     <aside aria-label={`${title} menu`} className="sticky top-2 hidden max-h-[calc(100vh-16px)] w-[var(--rc-second-menu)] shrink-0 flex-col overflow-hidden rounded-rc-panel border border-rc-border bg-rc-surface min-[1100px]:flex">
       <div className="flex items-center gap-2 px-3.5 pb-2 pt-3.5">
-        <h2 className="m-0 flex-1 text-base font-semibold">{title} <span className="rc-num text-xs font-normal text-rc-muted">{count}</span></h2>
+        {header ?? <h2 className="m-0 flex-1 text-base font-semibold">{title} <span className="rc-num text-xs font-normal text-rc-muted">{count}</span></h2>}
         <button type="button" onClick={toggle} aria-label={`Hide ${title.toLowerCase()} menu`} title="Hide menu" className="flex size-8 items-center justify-center rounded-rc-control text-rc-text-2 hover:bg-rc-canvas hover:text-rc-text"><PanelLeftClose className="size-4" aria-hidden="true" /></button>
       </div>
       <div className="flex flex-col gap-2.5 px-3.5 pb-2.5">
+        {primary}
         <label className="flex h-9 items-center gap-2 rounded-full bg-rc-subtle px-3 focus-within:ring-2 focus-within:ring-rc-ink">
           <Search className="size-3.5 shrink-0 text-rc-muted" aria-hidden="true" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={searchLabel} aria-label={searchLabel} className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-rc-faint" />
@@ -46,7 +50,7 @@ export function SecondMenu({ storeKey, title, count, chips, groups, activeId, se
           {chips.map((c) => (
             <button key={c.key} type="button" role="tab" aria-selected={chip === c.key} onClick={() => setChip(c.key)}
               className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[13px] ${chip === c.key ? "border-rc-ink bg-rc-ink font-semibold text-rc-on-ink" : "border-rc-border bg-rc-surface font-medium hover:bg-rc-canvas"}`}>
-              {c.label}<span className={`rc-num text-xs ${chip === c.key ? "text-rc-dark-muted" : "text-rc-muted"}`}>{counts(c.groups)}</span>
+              {c.label}<span className={`rc-num text-xs ${chip === c.key ? "text-rc-dark-muted" : "text-rc-muted"}`}>{counts(c)}</span>
             </button>
           ))}
         </div>
@@ -87,8 +91,8 @@ export function SecondMenu({ storeKey, title, count, chips, groups, activeId, se
   );
 }
 
-export const MenuFooterLink = ({ href, children, count }: { href: string; children: ReactNode; count?: number }) => (
-  <Link href={href} className="flex h-10 items-center gap-2.5 rounded-full border border-rc-border px-3.5 text-sm text-rc-text no-underline hover:bg-rc-canvas hover:no-underline">
-    <Table2 className="size-4 text-rc-text-2" aria-hidden="true" /><span className="flex-1">{children}</span>{count != null && <span className="rc-num text-xs text-rc-muted">{count}</span>}
+export const MenuFooterLink = ({ href, children, count, icon }: { href: string; children: ReactNode; count?: number; icon?: ReactNode }) => (
+  <Link href={href} className="flex h-10 items-center gap-2.5 rounded-full border border-rc-border px-3.5 text-sm text-rc-text no-underline hover:bg-rc-canvas hover:no-underline [&_svg]:size-4 [&_svg]:text-rc-text-2">
+    {icon ?? <Table2 aria-hidden="true" />}<span className="flex-1">{children}</span>{count != null && <span className="rc-num text-xs text-rc-muted">{count}</span>}
   </Link>
 );

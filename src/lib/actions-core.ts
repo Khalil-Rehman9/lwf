@@ -146,6 +146,6 @@ export async function refetchRecordingAction(s: Session, callId: string) { guard
 export { callNow, callMe, startSeed } from "./dispatcher";
 export { createCampaign, pauseCampaign, resumeCampaign, stopCampaign, duplicateCampaign, eligiblePreview, campaignStats } from "./campaigns";
 export { previewImport, commitImport } from "./leads-import";
-export { confirmBooking, cancelBooking, moveBooking, markNoShow, markDone, addBookingNote, bookManual } from "./booking";
-export { blockSlot, unblockSlot, addAvailabilityRule, removeAvailabilityRule } from "./availability";
+export { confirmBooking, cancelBooking, moveBooking, markNoShow, markDone, addBookingNote, bookManual, showBookingNumber } from "./booking";
+export { blockSlot, unblockSlot, addAvailabilityRule, removeAvailabilityRule, saveAvailabilityBatch } from "./availability";
 void and;
