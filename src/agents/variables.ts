@@ -4,7 +4,7 @@ import { confirmationText } from "@/lib/time";
 export const LO_NAME = "Tal Topel";
 export const COMPANY = "Light Work Finance";
 export type DynamicVars = Record<string, string | boolean>;
-/** Every variable the prompts reference. Always sent, empty string when unknown (except homeowner_first_name, which is "there" so the greeting never reads "Hi , this is Alex"). AVM, equity, lender and rates are deliberately NOT included. */
+/** Every variable the prompts reference. Always sent, empty string when unknown (except homeowner_first_name, which is "there" so the greeting never reads "Hi , this is Reconnect"). AVM, equity, lender and rates are deliberately NOT included. */
 export const VARIABLE_NAMES = ["homeowner_first_name", "homeowner_full_name", "city", "lo_name", "company", "variant", "offered_slots", "callback_number", "is_test"] as const;
 
 const ENTITY = /\b(trust|family|living|revocable|rlt|fmtr|irrevocable|estate|llc|inc|ttee|trustee|trustees)\b/gi;

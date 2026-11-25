@@ -29,9 +29,12 @@ export async function setKillSwitch(s: Session, on: boolean) {
   return { killSwitch: on, changed: true };
 }
 
-/** LIVE needs two layers: DB mode=live AND env OUTBOUND_MODE=live. Admin only (both directions). */
-export async function setMode(s: Session, mode: "test" | "live") {
+/** The word an admin must type to switch to LIVE (Settings → Switch to live modal). Checked here, not only in the browser. */
+export const LIVE_CONFIRM_WORD = "LIVE";
+/** LIVE needs two layers: DB mode=live AND env OUTBOUND_MODE=live, plus the typed confirm word. Admin only (both directions). */
+export async function setMode(s: Session, mode: "test" | "live", confirm?: string) {
   guard(s, "mode_live");
+  if (mode === "live" && confirm?.trim() !== LIVE_CONFIRM_WORD) throw new InputError(`Type ${LIVE_CONFIRM_WORD} to confirm the switch to live`);
   if (mode === "live" && !envFlags().outboundLive) throw new ConflictError("OUTBOUND_MODE env is not live; cannot switch to live");
   const cur = await getSettings();
   if (cur.mode === mode) return { mode, changed: false };
@@ -144,8 +147,8 @@ export async function reingest(s: Session, callId: string) { guard(s, "calls_man
 export async function refetchRecordingAction(s: Session, callId: string) { guard(s, "calls_manage"); const { refetchRecording } = await import("./calls"); return refetchRecording(callId); }
 
 export { callNow, callMe, startSeed } from "./dispatcher";
-export { createCampaign, pauseCampaign, resumeCampaign, stopCampaign, duplicateCampaign, eligiblePreview, campaignStats } from "./campaigns";
+export { createCampaign, pauseCampaign, resumeCampaign, stopCampaign, duplicateCampaign, eligiblePreview, campaignStats, skipCampaignLead } from "./campaigns";
 export { previewImport, commitImport } from "./leads-import";
-export { confirmBooking, cancelBooking, moveBooking, markNoShow, markDone, addBookingNote, bookManual } from "./booking";
-export { blockSlot, unblockSlot, addAvailabilityRule, removeAvailabilityRule } from "./availability";
+export { confirmBooking, cancelBooking, moveBooking, markNoShow, markDone, addBookingNote, bookManual, showBookingNumber } from "./booking";
+export { blockSlot, unblockSlot, addAvailabilityRule, removeAvailabilityRule, saveAvailabilityBatch } from "./availability";
 void and;

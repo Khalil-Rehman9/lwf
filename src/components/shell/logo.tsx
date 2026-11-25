@@ -1,9 +1,9 @@
 /** Reconnect logo pieces. The 3-bar mark animates on load and hover (classes in globals.css). */
-export function MarkBars({ size = 19, animate = false }: { size?: number; animate?: boolean }) {
+export function MarkBars({ size = 19, animate = false, fill = "#FFFFFF" }: { size?: number; animate?: boolean; fill?: string }) {
   const h = Math.round((size * 24) / 30);
   return (
     <svg viewBox="0 0 30 24" width={size} height={h} aria-hidden="true">
-      <g fill="#FFFFFF">
+      <g fill={fill}>
         <rect className={animate ? "lb1" : undefined} x="0" y="0" width="17" height="6" />
         <rect className={animate ? "lb2" : undefined} x="0" y="9" width="30" height="6" />
         <rect className={animate ? "lb3" : undefined} x="13" y="18" width="17" height="6" />

@@ -14,7 +14,7 @@
   --rc-text: #111111;
   --rc-text-2: #3D3C39;
   --rc-text-muted: #5F5E5A;
-  --rc-text-faint: #8A8780;
+  --rc-text-faint: #726F68; /* darkened from #8A8780 for 4.5:1 on canvas (phase 9) */
   --rc-ink: #111111;
   --rc-ink-hover: #2A2A28;
   --rc-on-ink: #FFFFFF;

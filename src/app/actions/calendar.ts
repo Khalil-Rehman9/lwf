@@ -1,7 +1,8 @@
 "use server";
-import { confirmBooking, cancelBooking, moveBooking, markNoShow, markDone, addBookingNote, bookManual, blockSlot, unblockSlot, addAvailabilityRule, removeAvailabilityRule } from "@/lib/actions-core";
+import { confirmBooking, cancelBooking, moveBooking, markNoShow, markDone, addBookingNote, bookManual, blockSlot, unblockSlot, addAvailabilityRule, removeAvailabilityRule, saveAvailabilityBatch, showBookingNumber } from "@/lib/actions-core";
 import { InputError } from "@/lib/dispatcher";
 import { run, str, type ActionResult } from "./_util";
+import type { RuleInput } from "@/lib/availability-grid";
 
 const when = (fd: FormData, k = "startAt") => { const d = new Date(str(fd, k)); if (Number.isNaN(d.getTime())) throw new InputError("invalid time"); return d; };
 const check = (r: unknown, msg: string) => { const x = r as { ok?: boolean; error?: string } | null; if (x && x.ok === false) throw new InputError(x.error ? `${msg} (${x.error.replace(/_/g, " ")})` : msg); };
@@ -43,4 +44,19 @@ export async function addRuleAction(fd: FormData): Promise<ActionResult> {
 }
 export async function removeRuleAction(fd: FormData): Promise<ActionResult> {
   return run(async (s) => { await removeAvailabilityRule(s, str(fd, "id")); return { message: "Rule removed." }; });
+}
+/** Edit availability footer "Save availability": `payload` is JSON { remove: string[], add: RuleInput[] } built by diffRules. */
+export async function saveAvailabilityAction(fd: FormData): Promise<ActionResult> {
+  return run(async (s) => {
+    let p: { remove?: unknown; add?: unknown };
+    try { p = JSON.parse(str(fd, "payload")); } catch { throw new InputError("invalid changes"); }
+    const remove = Array.isArray(p.remove) ? p.remove.filter((x): x is string => typeof x === "string") : [];
+    const add = Array.isArray(p.add) ? p.add.filter((x): x is RuleInput => !!x && typeof x === "object") : [];
+    const r = await saveAvailabilityBatch(s, { remove, add });
+    return { message: r.added + r.removed === 0 ? "Nothing to save." : "Availability saved." };
+  });
+}
+/** Tal mobile "Call": reveals one number (logged) so the phone can dial it. Never cached on the page. */
+export async function showBookingNumberAction(fd: FormData): Promise<ActionResult<{ phone: string }>> {
+  return run(async (s) => { const r = await showBookingNumber(s, str(fd, "id")); if (!r) throw new InputError("No number for this booking"); return { data: { phone: r.phoneE164 } }; }, { revalidate: false });
 }
