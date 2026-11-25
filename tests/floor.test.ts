@@ -142,7 +142,7 @@ describe("floor actions", () => {
     await expect(skipQueuedLead(viewer, c.id, l.id)).rejects.toThrow(/Forbidden/);
     await skipQueuedLead(op, c.id, l.id);
     const [cl] = await db.select().from(schema.campaignLead).where(and(eq(schema.campaignLead.campaignId, c.id), eq(schema.campaignLead.leadId, l.id)));
-    expect(cl).toMatchObject({ state: "skipped", skipReason: "manual" });
+    expect(cl).toMatchObject({ state: "skipped", skipReason: "manual_skip" });
     await expect(skipQueuedLead(op, c.id, l.id)).rejects.toThrow(/no longer/);
   });
 });

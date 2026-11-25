@@ -1,4 +1,5 @@
 /** Floor actions (redesign phase 5): End call, Pause/Resume dialer, Schedule callback, Skip a queued lead. Permission checked here; every change is audited. */
+import { skipCampaignLead } from "./campaigns";
 import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Session } from "./auth";
@@ -52,12 +53,9 @@ export async function scheduleCallback(s: Session, leadId: string, at: Date, now
   });
 }
 
-/** Skip a queued lead in a campaign (manual). The dispatcher only picks pending rows, so it is never dialed by that campaign. */
+/** Skip a queued lead in a campaign (manual). Same as Calls to make → Skip; the dispatcher only picks pending rows. */
 export async function skipQueuedLead(s: Session, campaignId: string, leadId: string) {
-  guard(s, "campaign_manage");
-  const [r] = await db.update(schema.campaignLead).set({ state: "skipped", skipReason: "manual" })
-    .where(and(eq(schema.campaignLead.campaignId, campaignId), eq(schema.campaignLead.leadId, leadId), eq(schema.campaignLead.state, "pending"))).returning();
-  if (!r) throw new InputError("this lead is no longer waiting in the queue");
-  await audit(s.username, "campaign.skip_lead", `campaign:${campaignId}`, { leadId, state: "pending" }, { leadId, state: "skipped" });
-  return { skipped: true };
+  const r = await skipCampaignLead(s, campaignId, leadId);
+  if (!r.skipped) throw new InputError("this lead is no longer waiting in the queue");
+  return r;
 }
