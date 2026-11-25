@@ -17,7 +17,7 @@ export const classifyInbound = (body: string): "stop" | "help" | "other" => {
 /** Spec 7.5 template. Always ends with the opt-out line. */
 export function renderSummarySms(i: { firstName?: string | null; infoLink: string; bookingLink: string }): string {
   const name = i.firstName?.trim() ? i.firstName.trim() : "there";
-  return `Hi ${name}, Alex (an AI assistant for Light Work Finance). As promised, here's the short summary on using home equity without touching your first-mortgage rate: ${i.infoLink}. Our team can walk you through it in 10 minutes: ${i.bookingLink}. Reply STOP to opt out.`;
+  return `Hi ${name}, Reconnect (an AI assistant for Light Work Finance). As promised, here's the short summary on using home equity without touching your first-mortgage rate: ${i.infoLink}. Our team can walk you through it in 10 minutes: ${i.bookingLink}. Reply STOP to opt out.`;
 }
 
 export type SmsReadiness = { ready: boolean; checks: { key: string; ok: boolean; detail: string }[] };
