@@ -19,7 +19,7 @@ const SPEC: Record<Permission, Role[]> = {
   view: ["admin", "operator", "viewer"], recordings: ["admin", "operator", "viewer"], booking_manage: ["admin", "operator", "viewer"],
   leads_manage: ["admin", "operator"], call_now: ["admin", "operator"], campaign_manage: ["admin", "operator"], dnc_add: ["admin", "operator"],
   dnc_delete: ["admin"], kill_switch_on: ["admin", "operator"], kill_switch_off: ["admin"], mode_live: ["admin"], sms_toggle: ["admin"],
-  dialer_links: ["admin"], test_numbers: ["admin"], agent_versions: ["admin"], show_numbers: ["admin", "operator"], audit_view: ["admin"],
+  dialer_links: ["admin"], test_numbers: ["admin"], agent_versions: ["admin"], show_numbers: ["admin", "operator"], booking_call_number: ["admin", "operator", "viewer"], audit_view: ["admin"],
   health_view: ["admin", "operator"], qa_view: ["admin", "operator"], calls_manage: ["admin", "operator"],
 };
 
@@ -91,7 +91,7 @@ describe("server-side enforcement in every mutation", () => {
 
   it("mode: live needs the env layer too, and SMS needs readiness", async () => {
     const a = sess("admin");
-    await expect(actions.setMode(a, "live")).rejects.toThrow(/OUTBOUND_MODE/);
+    await expect(actions.setMode(a, "live", "LIVE")).rejects.toThrow(/OUTBOUND_MODE/);
     await expect(actions.setSmsEnabled(a, true)).rejects.toThrow(/readiness/);
     await actions.setTenDlcApproved(a, true);
     await actions.updateDialerSettings(a, { infoLink: "https://lwf.example/info", bookingLink: "https://lwf.example/book" });
@@ -137,6 +137,12 @@ describe("login and DB-backed rate limit", () => {
     const ok = await loginRoute(req("tal", "correct horse")); expect(ok.status).toBe(200);
     const cookie = ok.headers.get("set-cookie") ?? ""; expect(cookie).toMatch(/HttpOnly/); expect(cookie).toMatch(/SameSite=Lax/);
     expect((await loginRoute(req("tal", "bad"))).status).toBe(401);
+  });
+  it("'Keep me signed in' sets a 12 h cookie by default; unticked gives a browser-session cookie", async () => {
+    expect((await loginRoute(req("tal", "correct horse"))).headers.get("set-cookie")).toMatch(/Max-Age=43200/);
+    const r = new Request("http://x/api/auth/login", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": "9.9.9.8" }, body: JSON.stringify({ username: "tal", password: "correct horse", remember: false }) });
+    const res = await loginRoute(r); expect(res.status).toBe(200);
+    const cookie = res.headers.get("set-cookie") ?? ""; expect(cookie).toMatch(/HttpOnly/); expect(cookie).not.toMatch(/Max-Age/);
   });
   it("locks the user after 5 failures even with the right password, and survives a new 'instance' (state is in the DB)", async () => {
     for (let i = 0; i < 5; i++) expect((await loginRoute(req("tal", "bad", `1.1.1.${i}`))).status).toBe(401);

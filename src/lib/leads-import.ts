@@ -175,7 +175,11 @@ export function rejectedCsv(rejected: Rejected[]): string {
 
 function need(s: Session) { if (!can(s.role, "leads_manage")) throw new ForbiddenError("leads_manage"); }
 
-export type PreviewResult = { headers: string[]; mapping: Mapping; sample: Record<string, string | number | null>[]; report: ReportCounts; warningsSample: string[] };
+export type SkippedRow = { row: number; name: string; reason: Rejected["reason"] };
+export type PreviewResult = {
+  headers: string[]; mapping: Mapping; sample: Record<string, string | number | null>[]; report: ReportCounts; warningsSample: string[];
+  /** Review step: skipped rows by reason, and the first rows with the homeowner name only (no phone numbers). */ skippedReasons: Partial<Record<Rejected["reason"], number>>; skipped: SkippedRow[]; nationalDncChecked: boolean;
+};
 /** Preview: auto-map (or user mapping), first 20 rows normalized with masked phones, full dry-run counts. */
 export async function previewImport(s: Session, buf: Buffer | Uint8Array, filename: string, mapping?: Mapping): Promise<PreviewResult> {
   need(s);
@@ -185,6 +189,9 @@ export async function previewImport(s: Session, buf: Buffer | Uint8Array, filena
   return {
     headers: parsed.headers, mapping: m, report: plan.report, warningsSample: [...new Set(plan.leads.flatMap((l) => l.dataWarnings ?? []))],
     sample: plan.leads.slice(0, 20).map((l) => ({ ownerNames: l.ownerNames, firstNames: (l.firstNames ?? []).join(" "), phone: maskPhone(l.phoneE164), address: l.address, city: l.city, zip: l.zip, avm: l.avm ?? null, equity: l.equity ?? null, ltv: l.ltv ?? null, warnings: (l.dataWarnings ?? []).join(",") })),
+    skippedReasons: plan.rejected.reduce<Partial<Record<Rejected["reason"], number>>>((a, r) => ({ ...a, [r.reason]: (a[r.reason] ?? 0) + 1 }), {}),
+    skipped: plan.rejected.slice().sort((a, b) => a.row - b.row).slice(0, 50).map((r) => ({ row: r.row, name: (m.ownerNames ? r.data[m.ownerNames] : "")?.trim() || "(no name)", reason: r.reason })),
+    nationalDncChecked: plan.nationalDncChecked,
   };
 }
 
@@ -212,6 +219,13 @@ export async function commitImport(s: Session, buf: Buffer | Uint8Array, filenam
     await audit(s.username, "leads.import", `import_batch:${batch.id}`, null, report, tx);
     return { batchId: batch.id, report, hasRejected: csv.length > 0, nationalDncChecked: plan.nationalDncChecked };
   });
+}
+/** Review step download before import: the skipped rows of this file with their original columns plus a reason column. Writes nothing. */
+export async function previewRejectedCsv(s: Session, buf: Buffer | Uint8Array, filename: string, mapping?: Mapping): Promise<string> {
+  need(s);
+  const parsed = await parseLeadFile(buf, filename);
+  const plan = await planImport(parsed, { ...autoMap(parsed.headers), ...(mapping ?? {}) }, filename);
+  return rejectedCsv(plan.rejected);
 }
 export async function getRejectedCsv(s: Session, batchId: string): Promise<string | null> {
   need(s);

@@ -5,6 +5,8 @@ import { can } from "./rbac";
 import { ForbiddenError } from "./rbac";
 import type { Session } from "./auth";
 import { audit } from "./audit";
+import { InputError } from "./dispatcher";
+import { validateRule } from "./availability-grid";
 
 export const SLOT_STEP_MIN = 30; // grid between offered start times
 export const BOOKING_MIN = 10;   // length of one booking
@@ -78,6 +80,19 @@ export async function removeAvailabilityRule(s: Session, id: string) {
     const [row] = await tx.delete(schema.availability).where(eq(schema.availability.id, id)).returning();
     if (row) await audit(s.username, "availability.remove", `availability:${id}`, { weekday: row.weekday, date: row.date, start: row.start, end: row.end, type: row.type }, null, tx);
     return !!row;
+  });
+}
+/** Edit availability "Save": delete and insert rules in one transaction with one audit entry. Validates everything before writing. */
+export async function saveAvailabilityBatch(s: Session, batch: { remove: string[]; add: RuleInput[] }) {
+  need(s);
+  if (batch.remove.length > 500 || batch.add.length > 500) throw new InputError("too many changes at once");
+  for (const r of batch.add) { const err = validateRule(r); if (err) throw new InputError(err); }
+  return db.transaction(async (tx) => {
+    const removed = batch.remove.length ? await tx.delete(schema.availability).where(inArray(schema.availability.id, batch.remove)).returning() : [];
+    const added = batch.add.length ? await tx.insert(schema.availability).values(batch.add.map((r) => ({ weekday: r.weekday ?? null, date: r.date ?? null, start: r.start, end: r.end, type: r.type, note: r.note?.trim() || null }))).returning() : [];
+    const brief = (r: typeof schema.availability.$inferSelect) => ({ weekday: r.weekday, date: r.date, start: r.start, end: r.end, type: r.type });
+    if (removed.length || added.length) await audit(s.username, "availability.batch", "availability", { removed: removed.map(brief) }, { added: added.map(brief) }, tx);
+    return { removed: removed.length, added: added.length };
   });
 }
 /** Block one grid slot (Pacific date + time). Refuses when a booking is active there. */

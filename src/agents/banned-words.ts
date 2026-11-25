@@ -1,4 +1,4 @@
-/** Phrases Alex must never say (promissory, pressure or misleading language). Checked on every transcript by qa.ts. Prompts must not contain them. */
+/** Phrases Reconnect must never say (promissory, pressure or misleading language). Checked on every transcript by qa.ts. Prompts must not contain them. */
 export const BANNED_WORDS = [
   "guarantee", "guaranteed", "risk-free", "risk free", "no risk", "lowest rate", "best rate", "lowest rates", "pre-approved", "preapproved",
   "act now", "limited time", "free money", "once in a lifetime", "final notice", "you've been selected", "you have been selected", "you qualify", "approved today",

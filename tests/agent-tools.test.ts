@@ -151,7 +151,12 @@ describe("schedule_callback, add_to_dnc, end_call", () => {
     const lead = await mkLead(); const c = await mkCall(lead, { source: "call_me" });
     await T("add_to_dnc", c.elevenConversationId!); expect(await countRows("dnc")).toBe(0); expect((await leadOf(lead.id)).suppressed).toBe(true);
   });
-  it("end_call records the reason and who ended it", async () => {
+  it("log_call_end records the reason and who ended it", async () => {
+    const lead = await mkLead(); const c = await mkCall(lead);
+    await T("log_call_end", c.elevenConversationId!, { reason: "booked" });
+    const row = await callOf(c.id); expect(row.endedBy).toBe("agent"); expect((row.analysis as Record<string, string>).end_reason).toBe("booked");
+  });
+  it("end_call (old name, agents synced before the rename) still records the reason", async () => {
     const lead = await mkLead(); const c = await mkCall(lead);
     await T("end_call", c.elevenConversationId!, { reason: "not interested" });
     const row = await callOf(c.id); expect(row.endedBy).toBe("agent"); expect((row.analysis as Record<string, string>).end_reason).toBe("not interested");
