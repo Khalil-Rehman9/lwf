@@ -1,87 +1,104 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { asc } from "drizzle-orm";
+import { eq } from "drizzle-orm";
+import { CalendarCog, ChevronLeft, ChevronRight } from "lucide-react";
 import { db, schema } from "@/db";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/rbac";
-import { calendarData } from "@/lib/queries";
-import { fmtPT, ptParts, ptToUtc } from "@/lib/time";
-import { CalendarGrid, type GridSlot, type GridDay } from "@/components/calendar-grid";
-import { ActionForm, ActionButton } from "@/components/action-form";
-import { addRuleAction, removeRuleAction } from "@/app/actions/calendar";
-import { Badge, Card, Empty, ErrorBox, Label, PageHeader, TableWrap, btnCls, inputCls, tableCls, tdCls, thCls } from "@/components/ui";
-import { human } from "@/components/format";
+import { addDays, bookingDetail, calendarWeek, dayShort, isDate, mondayOf, openSlotsAhead, rangeLabel, type CalEvent } from "@/lib/read-calendar";
+import { clockPT } from "@/lib/format-pt";
+import { fmtPT, ptParts } from "@/lib/time";
+import { openPanelHref, readPanel, withParam } from "@/lib/panel-url";
+import { ButtonLink, DataTable, EmptyRow, InfoBox, RowLink, Segmented, segmentClass, Stack, Td, Th, Tr, buttonClass } from "@/components/rc";
+import { Legend, TimeGrid } from "@/components/calendar/week-grid";
+import { BlockTimeDrawer, BookingDrawer, BookingStatusPill, RuleDrawer, SlotDrawer } from "@/components/calendar/drawers";
+import { LO_NAME } from "@/agents/variables";
 
-const WD = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const addDays = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
-const mondayOf = (d: string) => { const wd = new Date(`${d}T12:00:00Z`).getUTCDay(); return addDays(d, wd === 0 ? -6 : 1 - wd); };
+export const dynamic = "force-dynamic";
+type SP = Record<string, string | string[] | undefined>;
+const PATH = "/calendar";
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+const VIEWS = ["day", "week", "list"] as const;
 
-export default async function CalendarPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+export default async function CalendarPage({ searchParams }: { searchParams: Promise<SP> }) {
   const s = await getSession(); if (!s) redirect("/login");
-  const sp = await searchParams;
-  const view = sp.view === "list" ? "list" : "week"; const offset = Math.max(-52, Math.min(52, Number(sp.week) || 0));
-  const now = new Date(); const today = ptParts(now).date;
-  const monday = addDays(mondayOf(today), offset * 7);
-  let data: Awaited<ReturnType<typeof calendarData>> | null = null;
-  try { data = await calendarData(s, ptToUtc(monday, "00:00"), 7, now); } catch { /* error box */ }
-  const edit = can(s.role, "booking_manage");
-  const rules = await db.select().from(schema.availability).orderBy(asc(schema.availability.weekday), asc(schema.availability.date), asc(schema.availability.start)).catch(() => null);
+  const sp = await searchParams; const now = new Date(); const today = ptParts(now).date;
+  const view = (VIEWS as readonly string[]).includes(one(sp.view) ?? "") ? (one(sp.view) as (typeof VIEWS)[number]) : "week";
+  const anchor = isDate(one(sp.date)) ? one(sp.date)! : today;
+  const first = view === "day" ? anchor : mondayOf(anchor); const days = view === "day" ? 1 : 7;
+  const step = view === "day" ? 1 : 7;
+  const canEdit = can(s.role, "booking_manage");
+  const { panel, id } = readPanel(sp);
 
-  const slots: GridSlot[] = (data?.slots ?? []).map((x) => ({ startAt: x.startAt, date: fmtPT(x.startAt, "yyyy-MM-dd"), time: fmtPT(x.startAt, "HH:mm"), label: x.startAtPT, status: x.status, past: x.past, blockedBy: x.blockedBy, booking: x.booking }));
-  const days: GridDay[] = Array.from({ length: 7 }, (_, i) => { const d = addDays(monday, i); return { date: d, today: d === today, label: fmtPT(ptToUtc(d, "12:00"), "EEE MMM d") }; });
-  const times = [...new Set(slots.map((x) => x.time))].sort();
-  const openOptions = slots.filter((x) => x.status === "open" && !x.past).map((x) => ({ startAt: x.startAt, label: x.label }));
-  const list = slots.filter((x) => x.booking);
-  const q = (o: number, v = view) => `/calendar?week=${o}&view=${v}`;
+  const data = await calendarWeek(s, first, days, now).catch(() => null);
+  const [booking, openSlots, rule] = await Promise.all([
+    panel === "booking" && id ? bookingDetail(s, id, now).catch(() => null) : null,
+    panel === "booking" && id ? openSlotsAhead(s, now).catch(() => []) : [],
+    panel === "rule" && id ? db.select().from(schema.availability).where(eq(schema.availability.id, id)).then((r) => r[0] ?? null).catch(() => null) : null,
+  ]);
+  const slotAt = panel === "slot" && id && !Number.isNaN(new Date(id).getTime()) ? new Date(id) : null;
+
+  const nav = (date: string | null) => { const p = { ...sp }; delete p.panel; delete p.id; return withParam(PATH, p, "date", date); };
+  const hrefFor = (e: CalEvent, date: string) => {
+    const p = { ...sp, date };
+    return e.kind === "booking" ? openPanelHref(PATH, p, "booking", e.id) : e.kind === "open" ? openPanelHref(PATH, p, "slot", e.startAt) : openPanelHref(PATH, p, "rule", e.ruleId);
+  };
+  const hasOpen = data?.days.some((d) => d.events.some((e) => e.kind === "open"));
+  const hasBooking = !!data?.bookings.some((b) => b.status !== "cancelled");
+
   return (
-    <>
-      <PageHeader title="Tal's calendar" sub="Pacific time. 10-minute bookings; Reconnect only offers open slots.">
-        <div role="group" aria-label="View" className="flex overflow-hidden rounded-full border border-field text-sm">
-          <Link href={q(offset, "week")} aria-current={view === "week"} className={`inline-flex min-h-10 items-center px-4 font-medium hover:no-underline ${view === "week" ? "bg-brand text-white" : "bg-card hover:bg-card-muted"}`}>Week</Link>
-          <Link href={q(offset, "list")} aria-current={view === "list"} className={`inline-flex min-h-10 items-center px-4 font-medium hover:no-underline ${view === "list" ? "bg-brand text-white" : "bg-card hover:bg-card-muted"}`}>List</Link>
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-[260px] flex-[1_1_320px]">
+          <h1 className="m-0 text-[28px] font-semibold leading-tight tracking-[-0.01em]">Tal&apos;s calendar</h1>
+          <p className="mb-0 mt-1 text-sm text-rc-muted">10-minute calls Reconnect books for {LO_NAME} · Pacific time{data ? <> · <span className="text-rc-text">{data.upcoming} upcoming {view === "day" ? "this day" : "this week"}</span></> : null}</p>
         </div>
-        <Link className={btnCls} href={q(offset - 1)}>Previous week</Link>
-        <Link className={btnCls} href={q(0)}>This week</Link>
-        <Link className={btnCls} href={q(offset + 1)}>Next week</Link>
-      </PageHeader>
-      <p className="mb-3 text-sm font-medium">{days[0].label} to {days[6].label}</p>
-      {!data ? <ErrorBox>Could not load the calendar.</ErrorBox> : view === "week" ? (
-        times.length === 0 ? <Empty>No availability this week. Add weekly hours below.</Empty> : <CalendarGrid days={days} times={times} slots={slots} openOptions={openOptions} canEdit={edit} />
+        <div className="flex flex-wrap items-center gap-1">
+          <Link href={nav(addDays(anchor, -step))} aria-label={view === "day" ? "Previous day" : "Previous week"} className={buttonClass("secondary", "md", "!w-9 !px-0")}><ChevronLeft aria-hidden="true" /></Link>
+          <Link href={nav(null)} className={buttonClass("secondary", "md")}>Today</Link>
+          <Link href={nav(addDays(anchor, step))} aria-label={view === "day" ? "Next day" : "Next week"} className={buttonClass("secondary", "md", "!w-9 !px-0")}><ChevronRight aria-hidden="true" /></Link>
+          <span className="rc-num px-2 text-[13px]" aria-live="polite">{view === "day" ? `${dayShort(first).toUpperCase()}, ${first.slice(0, 4)}` : rangeLabel(first, addDays(first, 6))}</span>
+        </div>
+        <Segmented label="View">
+          {VIEWS.map((v) => <Link key={v} href={withParam(PATH, sp, "view", v === "week" ? null : v)} aria-current={view === v || undefined} className={segmentClass(view === v)}>{v[0].toUpperCase() + v.slice(1)}</Link>)}
+        </Segmented>
+        <ButtonLink href="/calendar/availability" variant="primary" icon={<CalendarCog aria-hidden="true" />}>Edit availability</ButtonLink>
+      </div>
+
+      {!data ? (
+        <div role="alert" className="rounded-rc-card border border-rc-danger-tint bg-rc-danger-tint px-4 py-3 text-sm text-rc-danger-strong">Could not load the calendar. Refresh the page.</div>
+      ) : view === "list" ? (
+        <DataTable label={`Bookings ${rangeLabel(first, addDays(first, 6))}`}>
+          <thead><tr><Th>When</Th><Th>Homeowner</Th><Th>Status</Th><Th>Booked by</Th></tr></thead>
+          <tbody>
+            {data.bookings.length === 0 && <EmptyRow cols={4}>No bookings this week.{hasOpen ? " Open slots are waiting for Reconnect to offer." : ""}</EmptyRow>}
+            {data.bookings.map((b) => {
+              const href = openPanelHref(PATH, { ...sp, date: b.date }, "booking", b.id);
+              return (
+                <Tr key={b.id} href={href} selected={panel === "booking" && id === b.id}>
+                  <Td mono><RowLink href={href}><Stack mono top={clockPT(b.startAt)} bottom={dayShort(b.date)} /></RowLink></Td>
+                  <Td><Stack top={b.name} bottom={b.city ?? "—"} /></Td>
+                  <Td><BookingStatusPill status={b.status} /></Td>
+                  <Td className="text-[13px] text-rc-text-2">{b.createdBy === "agent" ? "Reconnect" : "By hand"}</Td>
+                </Tr>
+              );
+            })}
+          </tbody>
+        </DataTable>
       ) : (
-        <div className="flex flex-col gap-4">
-          {list.length === 0 ? <Empty>No bookings this week.</Empty> : (
-            <TableWrap><table className={tableCls}><thead><tr>{["When (PT)", "Homeowner", "Phone", "Status", "Notes"].map((h) => <th key={h} scope="col" className={thCls}>{h}</th>)}</tr></thead>
-              <tbody>{list.map((x) => <tr key={x.startAt}><td className={`${tdCls} whitespace-nowrap`}>{x.label}</td><td className={tdCls}>{x.booking?.leadId ? <Link className="text-link hover:underline" href={`/leads/${x.booking.leadId}`}>{x.booking.leadName}</Link> : (x.booking?.leadName ?? "Manual booking")}</td><td className={`${tdCls} tabular-nums`}>{x.booking?.phone ?? "—"}</td><td className={tdCls}><Badge tone={x.status === "confirmed" ? "good" : "brand"}>{human(x.status)}</Badge></td><td className={tdCls}>{x.booking?.notes ?? ""}</td></tr>)}</tbody></table></TableWrap>
-          )}
-          {data.closed.length > 0 && <Card title="Cancelled, no-show and done"><ul className="text-sm">{data.closed.map((c) => <li key={c.id} className="flex justify-between py-1"><span>{c.startAtPT} · {c.leadName ?? "Manual"}</span><Badge>{human(c.status)}</Badge></li>)}</ul></Card>}
-          <p className="text-xs text-muted">{openOptions.length} open slot(s) left this week. Use the week view to book or block a slot.</p>
-        </div>
+        <>
+          {!hasOpen && !hasBooking && <InfoBox>No open hours {view === "day" ? "this day" : "this week"}. <Link href="/calendar/availability" className="font-medium text-rc-text underline">Edit availability</Link> to let Reconnect offer slots.</InfoBox>}
+          <section aria-label={view === "day" ? "Day" : "Week"} className="overflow-hidden rounded-rc-card border border-rc-border">
+            <Legend />
+            <TimeGrid days={data.days} startMin={data.startMin} endMin={data.endMin} nowMin={data.nowMin} hrefFor={hrefFor} day={view === "day"} />
+          </section>
+        </>
       )}
 
-      <Card title="Availability (what Reconnect may offer)" className="mt-6">
-        {!rules ? <ErrorBox>Could not load availability rules.</ErrorBox> : rules.length === 0 ? <Empty>No rules: Reconnect has nothing to offer.</Empty> : (
-          <ul className="mb-4 divide-y divide-border text-sm">
-            {rules.map((r) => (
-              <li key={r.id} className="flex items-center justify-between gap-2 py-1.5">
-                <span className="flex items-center gap-2"><Badge tone={r.type === "open" ? "good" : "neutral"}>{human(r.type)}</Badge>{r.weekday != null ? `Every ${WD[r.weekday]}` : r.date} · {r.start} to {r.end} PT{r.note && <span className="text-muted"> · {r.note}</span>}</span>
-                {edit && <ActionButton action={removeRuleAction} fields={{ id: r.id }} label="Remove" variant="danger" confirm="Remove this rule?" />}
-              </li>
-            ))}
-          </ul>
-        )}
-        {edit && (
-          <ActionForm action={addRuleAction} submit="Add rule" variant="primary" resetOnSuccess>
-            <Label>Applies to<select name="kind" className={inputCls} defaultValue="weekday"><option value="weekday">Weekday (repeats)</option><option value="date">One date</option></select></Label>
-            <Label>Weekday<select name="weekday" className={inputCls} defaultValue="1">{WD.map((w, i) => <option key={w} value={i}>{w}</option>)}</select></Label>
-            <Label>Date<input type="date" name="date" className={inputCls} /></Label>
-            <Label>From<input type="time" name="start" required defaultValue="10:00" className={inputCls} /></Label>
-            <Label>To<input type="time" name="end" required defaultValue="16:00" className={inputCls} /></Label>
-            <Label>Type<select name="type" className={inputCls}><option value="open">Open</option><option value="blocked">Blocked</option></select></Label>
-            <Label>Note<input name="note" maxLength={100} className={inputCls} /></Label>
-          </ActionForm>
-        )}
-        <p className="mt-2 text-xs text-muted">Pick “Weekday” or “One date” and fill the matching field. US federal holidays are blocked automatically.</p>
-      </Card>
-    </>
+      {panel === "booking" && <BookingDrawer b={booking} openSlots={openSlots} canEdit={canEdit} />}
+      {panel === "slot" && slotAt && <SlotDrawer startAt={slotAt.toISOString()} label={`${fmtPT(slotAt, "EEE MMM d · h:mm a")} PT`} canEdit={canEdit} />}
+      {panel === "rule" && <RuleDrawer canEdit={canEdit} rule={rule && { id: rule.id, label: rule.note || "Blocked", repeats: rule.date == null, when: `${rule.date ? dayShort(rule.date) : `Every ${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][rule.weekday ?? 0]}`} · ${rule.start}–${rule.end} PT` }} />}
+      {panel === "block" && <BlockTimeDrawer date={anchor < today ? today : anchor} canEdit={canEdit} />}
+    </div>
   );
 }
