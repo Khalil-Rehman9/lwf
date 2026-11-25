@@ -47,3 +47,12 @@
     - Move booking (Call detail) offers open slots for the next 14 days. Re-fetch recording moved to the ⋯ menu.
     - Drawers render in a portal on `<body>` (the page-rise animation otherwise traps `position: fixed` inside the main panel).
     - Failed login: throttle check and password check run in parallel; one query checks both limits and one insert records the failure (was 2 queries + 2 locked transactions).
+27. **Reconnect redesign, phase 8 (Do not call, Settings, Health, QA checks, Account):**
+    - **Switch to live needs the typed word on the server:** `setMode(s, "live", confirm)` refuses unless `confirm` is `LIVE` (before the env check; role and `OUTBOUND_MODE=live` checks unchanged). Back to test needs no word. The Live… button is disabled until the env layer is live.
+    - DNC removal: unchanged server rule (admin, reason ≥ 3 chars, audited with `removalReason`); the modal only mirrors it. The audit log shows the reason. Matching leads stay suppressed (copy says so).
+    - DNC "Added by": `agent` → Reconnect, empty/`system` → System, else the username. Export CSV has masked numbers only.
+    - Ready-for-live checklist is informational and built from data only: consent on callable leads, DNC (national registry not connected → never done), callback number + links, active agent for A and B, 10DLC, `OUTBOUND_MODE` env. It does not gate the switch.
+    - Agent / Integrations / Team are read-only. Team user list is admin only; the permission matrix is generated from `MATRIX`, third role shown as raw `viewer`. 10DLC shows approved / not approved only (no carrier step data). Script-test last result = latest seed call per persona lead.
+    - Health: heartbeat (48 half hours), last 10 cron runs, next-run countdown from `vercel.json` intervals, hourly errors are computed on read. Audit log moved into Health `#audit` with category chips (Settings, Campaigns, Do not call, Users, Agent) and CSV (admin only).
+    - QA: range Last 7 / 30 days / All (default 7 days); "All 4 pass" trend is per PT day.
+    - Account: "Password changed" = the caller's own latest `user.password_change` audit row. Password rules/strength are a shared pure module (`lib/password-rules.ts`); server limits unchanged.
