@@ -5,7 +5,7 @@ import { env } from "../lib/env";
 
 const g = globalThis as unknown as { __sql?: ReturnType<typeof postgres> };
 const url = env("DATABASE_URL") ?? "postgres://postgres:lwf@localhost:54329/lwf_alex";
-export const sql = g.__sql ?? postgres(url, { max: 10, prepare: false });
+export const sql = g.__sql ?? postgres(url, { max: process.env.NODE_ENV === "production" ? 3 : 10, prepare: false, connect_timeout: 10, idle_timeout: 20, max_lifetime: 300 });
 if (process.env.NODE_ENV !== "production") g.__sql = sql;
 export const db = drizzle(sql, { schema });
 export type Db = typeof db;
