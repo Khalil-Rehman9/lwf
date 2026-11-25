@@ -35,10 +35,10 @@ export default async function TalPage({ searchParams }: { searchParams: Promise<
   const rows = list ? upcoming : wk?.list ?? null;
 
   return (
-    <div className="min-h-screen bg-rc-canvas">
+    <main id="main-content" className="min-h-screen bg-rc-canvas">
       <div className="mx-auto flex min-h-screen max-w-[480px] flex-col bg-rc-canvas px-[18px] pb-10 pt-4">
         <header className="flex items-center gap-3">
-          <Link href="/tal" aria-label="Reconnect, today" className="flex items-center gap-2 no-underline hover:no-underline">
+          <Link href="/tal" aria-label="Reconnect, today" className="flex min-h-11 items-center gap-2 no-underline hover:no-underline">
             <MarkTile size={30} />
             <span className="flex flex-col gap-[2px] font-logo leading-none"><span className="text-[16px] font-bold tracking-[-0.02em] text-rc-text">Re<span className="text-rc-text-2">connect</span></span><span className="text-[10px] text-rc-muted">by ReStructure AI</span></span>
           </Link>
@@ -47,7 +47,7 @@ export default async function TalPage({ searchParams }: { searchParams: Promise<
 
         <div className="mt-4 flex items-end gap-3">
           <div className="min-w-0 flex-1"><div className="rc-label">Tal&apos;s calls · PT</div><h1 className="m-0 text-[28px] font-semibold leading-tight tracking-[-0.01em]">{title}</h1></div>
-          <Link href={list ? q({ view: null }) : q({ view: "list", d: null })} className="inline-flex h-9 items-center rounded-full border border-rc-border bg-rc-surface px-3.5 text-sm font-medium text-rc-text no-underline hover:bg-rc-canvas hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rc-ink">{list ? "Day" : "List"}</Link>
+          <Link href={list ? q({ view: null }) : q({ view: "list", d: null })} className="inline-flex h-11 min-w-11 items-center justify-center rounded-full border border-rc-border bg-rc-surface px-3.5 text-sm font-medium text-rc-text no-underline hover:bg-rc-canvas hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rc-ink">{list ? "Day" : "List"}</Link>
         </div>
 
         {!list && wk && (
@@ -118,6 +118,6 @@ export default async function TalPage({ searchParams }: { searchParams: Promise<
       ) : (
         <BottomSheet title="Booking not found"><p className="text-sm text-rc-muted">This booking no longer exists.</p></BottomSheet>
       ))}
-    </div>
+    </main>
   );
 }

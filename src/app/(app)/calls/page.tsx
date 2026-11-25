@@ -5,6 +5,7 @@ import { getSession } from "@/lib/auth";
 import { can } from "@/lib/rbac";
 import { callsSummary, getCallDetail, listCalls } from "@/lib/queries";
 import { dayLabelPT, clockPT, mmss, plural } from "@/lib/format-pt";
+import { compareScripts } from "@/components/format";
 import { closePanelHref, openPanelHref, readPanel, withParam } from "@/lib/panel-url";
 import {
   BarRow, ButtonLink, Chip, DataTable, Donut, EmptyRow, InfoBox, OutcomeBadge, OUTCOME_META, OUTCOME_ORDER, PanelSection, QaDots, QaList, QA_LABELS, RowLink,
@@ -18,17 +19,6 @@ export const dynamic = "force-dynamic";
 type SP = Record<string, string | string[] | undefined>;
 const PATH = "/calls";
 const PAGE_SIZE = 25;
-
-/** "A books 2× more", "About the same", from the two booked rates. */
-function compareScripts(v: { variant: string; calls: number; rate: number | null }[]): string {
-  const [a, b] = v; const n = `${a.calls} vs ${b.calls} calls`;
-  if (!a.calls && !b.calls) return "No calls in this range";
-  if (a.rate == null || b.rate == null) return n;
-  if (a.rate === b.rate) return `About the same · ${n}`;
-  const [hi, lo] = a.rate > b.rate ? [a, b] : [b, a];
-  if (!lo.rate) return `${hi.variant} booked, ${lo.variant} did not · ${n}`;
-  const x = hi.rate! / lo.rate; return `${hi.variant} books ${x >= 1.95 ? `${Math.round(x)}×` : `${Math.round((x - 1) * 100)}%`} more · ${n}`;
-}
 
 export default async function CallsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const s = await getSession(); if (!s) redirect("/login");
@@ -46,6 +36,7 @@ export default async function CallsPage({ searchParams }: { searchParams: Promis
   const qaOnly = filters.qaFail === true;
   const sourceKey = raw.source === "campaign" || raw.source === "call_now" ? raw.source : "all";
   const scriptKey = raw.script === "A" || raw.script === "B" ? raw.script : "all";
+  const modeKey = raw.mode === "test" || raw.mode === "live" ? raw.mode : "all";
   const maxRate = Math.max(1, ...(sum?.variants.map((v) => v.rate ?? 0) ?? [0]));
   const qaFlagged = cur?.qaChecks ? (Object.entries(cur.qaChecks as Record<string, { pass: boolean }>).filter(([, v]) => v && !v.pass).map(([k]) => QA_LABELS[k as keyof typeof QA_LABELS] ?? k)) : [];
   const summaryText = cur && typeof (cur.analysis as Record<string, unknown> | null)?.summary === "string" ? String((cur.analysis as Record<string, unknown>).summary) : null;
@@ -68,14 +59,14 @@ export default async function CallsPage({ searchParams }: { searchParams: Promis
           <div className="absolute right-0 z-30 mt-1.5 flex w-[260px] flex-col gap-1 rounded-rc-card border border-rc-border bg-rc-surface p-2 shadow-rc-pop">
             {(Object.keys(RANGES) as (keyof typeof RANGES)[]).map((k) => {
               const q = new URLSearchParams(withParam(PATH, sp, "range", k === "7d" ? null : k).split("?")[1] ?? ""); q.delete("from"); q.delete("to"); q.delete("panel"); q.delete("id");
-              return <Link key={k} href={`${PATH}${q.toString() ? `?${q}` : ""}`} className={`rounded-[6px] px-2.5 py-1.5 text-[13px] no-underline hover:bg-rc-canvas ${range === k ? "font-semibold text-rc-text" : "text-rc-text-2"}`}>{RANGES[k]}</Link>;
+              return <Link key={k} href={`${PATH}${q.toString() ? `?${q}` : ""}`} className={`rounded-[6px] px-2.5 py-1.5 text-[13px] no-underline hover:bg-rc-canvas max-md:flex max-md:min-h-11 max-md:items-center ${range === k ? "font-semibold text-rc-text" : "text-rc-text-2"}`}>{RANGES[k]}</Link>;
             })}
             <form method="get" action={PATH} className="mt-1 flex flex-col gap-2 border-t border-rc-border pt-2">
               {CALL_PARAMS.filter((k) => !["range", "from", "to"].includes(k) && raw[k]).map((k) => <input key={k} type="hidden" name={k} value={raw[k]} />)}
               <span className="rc-label">Custom (PT)</span>
               <div className="flex gap-2">
-                <input type="date" name="from" aria-label="From" defaultValue={raw.from ?? ""} className="h-8 min-w-0 flex-1 rounded-[6px] border border-rc-border px-1.5 text-xs" />
-                <input type="date" name="to" aria-label="To" defaultValue={raw.to ?? ""} className="h-8 min-w-0 flex-1 rounded-[6px] border border-rc-border px-1.5 text-xs" />
+                <input type="date" name="from" aria-label="From" defaultValue={raw.from ?? ""} className="h-8 min-w-0 flex-1 rounded-[6px] border border-rc-border px-1.5 text-xs max-md:h-11" />
+                <input type="date" name="to" aria-label="To" defaultValue={raw.to ?? ""} className="h-8 min-w-0 flex-1 rounded-[6px] border border-rc-border px-1.5 text-xs max-md:h-11" />
               </div>
               <button type="submit" className={buttonClass("primary", "sm")}>Apply</button>
             </form>
@@ -100,9 +91,9 @@ export default async function CallsPage({ searchParams }: { searchParams: Promis
             </div>
           </div>
           <div className="flex flex-[1_1_220px] flex-col gap-2 border-t border-rc-border bg-rc-row-hover px-4 py-3.5 min-[740px]:border-l min-[740px]:border-t-0">
-            <div className="rc-label">Booked rate by script</div>
+            <div className="rc-label">Booked rate by script · {rangeLabel.toLowerCase()}</div>
             {sum.variants.map((v) => <BarRow key={v.variant} label={v.variant} value={(v.rate ?? 0) / maxRate * 0.9} display={v.rate == null ? "—" : `${v.rate}%`} color={v.variant === "A" ? "var(--rc-ink)" : "var(--rc-text-faint)"} />)}
-            <span className="text-xs text-rc-muted">{compareScripts(sum.variants)}</span>
+            <span className="text-xs text-rc-muted">Finished calls only, seeded demo calls left out. {compareScripts(sum.variants)}</span>
           </div>
           <div className="flex flex-[1_1_220px] flex-col gap-2 border-t border-rc-border bg-rc-row-hover px-4 py-3.5 min-[740px]:border-l min-[740px]:border-t-0">
             <div className="rc-label">QA checks</div>
@@ -121,8 +112,10 @@ export default async function CallsPage({ searchParams }: { searchParams: Promis
       <div className="flex flex-wrap items-center gap-2.5">
         <Segmented label="Source">{(["all", "campaign", "call_now"] as const).map((k) => <Link key={k} scroll={false} href={withParam(PATH, sp, "source", k === "all" ? null : k)} aria-current={sourceKey === k || undefined} className={segmentClass(sourceKey === k)}>{k === "all" ? "All sources" : k === "campaign" ? "Campaign" : "Call now"}</Link>)}</Segmented>
         <Segmented label="Script">{(["all", "A", "B"] as const).map((k) => <Link key={k} scroll={false} href={withParam(PATH, sp, "script", k === "all" ? null : k)} aria-current={scriptKey === k || undefined} className={segmentClass(scriptKey === k)}>{k === "all" ? "Both scripts" : `Script ${k}`}</Link>)}</Segmented>
+        <Segmented label="Mode">{(["all", "test", "live"] as const).map((k) => <Link key={k} scroll={false} href={withParam(PATH, sp, "mode", k === "all" ? null : k)} aria-current={modeKey === k || undefined} className={segmentClass(modeKey === k)}>{k === "all" ? "Test and live" : k === "test" ? "Test" : "Live"}</Link>)}</Segmented>
+        <Segmented label="Seeded demo calls"><Link scroll={false} href={withParam(PATH, sp, "seeded", filters.seeded ? null : "1")} aria-pressed={filters.seeded === true} className={segmentClass(filters.seeded === true)}>{filters.seeded ? "Seeded shown" : "Include seeded"}</Link></Segmented>
         {data && <span className="text-[13px] text-rc-muted">{plural(data.total, "call")} shown</span>}
-        {(filters.outcome || filters.q || filters.source || filters.variant || qaOnly || range !== "7d") && <Link href={PATH} className="text-[13px] text-rc-text-2 underline-offset-2 hover:underline">Clear filters</Link>}
+        {(filters.outcome || filters.q || filters.source || filters.variant || filters.mode || filters.seeded || qaOnly || range !== "7d") && <Link href={PATH} className="text-[13px] text-rc-text-2 underline-offset-2 hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center">Clear filters</Link>}
       </div>
 
       {!data ? (
@@ -142,7 +135,7 @@ export default async function CallsPage({ searchParams }: { searchParams: Promis
                       <RowLink href={href} className="max-[899px]:hidden"><Stack mono top={clockPT(r.when)} bottom={dayLabelPT(r.when, now)} /></RowLink>
                       <RowLink href={`/calls/${r.id}`} scroll className="min-[900px]:hidden"><Stack mono top={clockPT(r.when)} bottom={dayLabelPT(r.when, now)} /></RowLink>
                     </Td>
-                    <Td><Stack top={r.homeowner} bottom={<>{r.source === "call_now" && <><Tag>Call now</Tag><br /></>}{r.city}</>} /></Td>
+                    <Td><Stack top={r.homeowner} bottom={<>{r.source === "call_now" && <><Tag>Call now</Tag><br /></>}{r.seeded && <><Tag>Seeded</Tag><br /></>}{r.city}</>} /></Td>
                     <Td>{isOutcome(r.outcome) ? <OutcomeBadge outcome={r.outcome} variant="dot" /> : <OutcomeBadge status={r.status} variant="dot" />}</Td>
                     <Td mono>{mmss(r.lengthSec ?? 0)}</Td>
                     <Td align="center"><ScriptTag variant={r.variant} /></Td>

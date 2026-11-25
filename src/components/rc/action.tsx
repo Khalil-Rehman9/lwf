@@ -42,15 +42,15 @@ export function ActButton({ action, fields = {}, children, variant = "secondary"
 }
 
 /** A form posting to a server action; `children` are its fields, the submit button is added. */
-export function ActForm({ action, fields = {}, children, submit, variant = "primary", className = "flex flex-col gap-3", onDone }: {
-  action: Act; fields?: Record<string, string>; children: ReactNode; submit: string; variant?: ButtonVariant; className?: string; onDone?: (ok: boolean) => void;
+export function ActForm({ action, fields = {}, children, submit, variant = "primary", className = "flex flex-col gap-3", disabledReason, onDone }: {
+  action: Act; fields?: Record<string, string>; children: ReactNode; submit: string; variant?: ButtonVariant; className?: string; disabledReason?: string; onDone?: (ok: boolean) => void;
 }) {
   const { pending, res, go } = useAct(action, onDone);
   return (
     <form className={className} onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); for (const [k, v] of Object.entries(fields)) fd.set(k, v); go(fd); }}>
       {children}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="submit" disabled={pending} aria-busy={pending} className={buttonClass(variant, "md")}>{pending && <Loader2 className="animate-spin" aria-hidden="true" />}{submit}</button>
+        <button type="submit" disabled={pending || !!disabledReason} title={disabledReason} aria-busy={pending} className={buttonClass(variant, "md")}>{pending && <Loader2 className="animate-spin" aria-hidden="true" />}{submit}</button>
         <Status res={res} />
       </div>
     </form>

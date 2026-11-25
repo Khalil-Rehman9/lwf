@@ -3,14 +3,14 @@ import { and, asc, count, desc, eq, inArray, like, sql as dsql } from "drizzle-o
 import { db, schema } from "@/db";
 import type { Session } from "./auth";
 import { guard } from "./actions-core";
-import { envFlags, getSettings } from "./settings";
+import { dialerOn, getSettings } from "./settings";
 import { displayStatus } from "./campaigns";
 import { maskPhonesInText } from "./util";
 import { REAL_LEAD } from "./queries";
 
 export const SKIP_REASON_LABEL: Record<string, string> = {
   dnc: "On Do not call", suppressed: "Suppressed", no_consent: "No consent", max_attempts: "No tries left", landline_script_a: "Landline", campaign_stopped: "Campaign stopped",
-  manual_skip: "Skipped by the team", no_callback_number: "No callback number set", provider_not_configured: "Voice provider not set up", unknown: "Other",
+  manual_skip: "Skipped by the team", no_callback_number: "No callback number set", provider_not_configured: "Voice provider not set up", already_booked: "Already booked", invalid_phone: "Phone number is not valid", lead_removed: "Asked to be removed", unknown: "Other",
 };
 export const skipLabel = (r: string | null | undefined) => SKIP_REASON_LABEL[r ?? "unknown"] ?? (r ?? "Other").replace(/_/g, " ");
 
@@ -112,7 +112,7 @@ export async function campaignCards(s: Session) {
   const rows = await db.select().from(schema.campaign).orderBy(desc(schema.campaign.createdAt));
   const ids = rows.map((r) => r.id);
   const [{ by, skips }, hist] = await Promise.all([countsFor(ids), history(ids)]);
-  const dialerEnabled = envFlags().dialerEnabled;
+  const dialerEnabled = dialerOn(await getSettings());
   const cards = rows.map((c) => card(c, by.get(c.id)!, skips.get(c.id) ?? {}, hist.get(c.id) ?? {}, dialerEnabled));
   return { dialerEnabled, cards, running: rows.filter((r) => r.status === "running").length, drafts: rows.filter((r) => r.status === "draft").length };
 }
@@ -124,7 +124,7 @@ export async function campaignDetailView(s: Session, id: string, page = 1) {
   if (!c) return null;
   const settings = await getSettings();
   const [{ by, skips, variants }, hist] = await Promise.all([countsFor([id]), history([id])]);
-  const cd = card(c, by.get(id)!, skips.get(id) ?? {}, hist.get(id) ?? {}, envFlags().dialerEnabled);
+  const cd = card(c, by.get(id)!, skips.get(id) ?? {}, hist.get(id) ?? {}, dialerOn(settings));
   const order = dsql`case ${schema.campaignLead.state} when 'dialing' then 0 when 'queued' then 1 when 'pending' then 2 when 'done' then 3 else 4 end`;
   const leads = await db.select({ cl: schema.campaignLead, l: schema.lead }).from(schema.campaignLead).innerJoin(schema.lead, eq(schema.lead.id, schema.campaignLead.leadId))
     .where(eq(schema.campaignLead.campaignId, id)).orderBy(order, asc(schema.lead.nextCallAt), asc(schema.lead.createdAt), asc(schema.lead.id)).limit(LEAD_PAGE).offset((Math.max(1, page) - 1) * LEAD_PAGE);
@@ -157,7 +157,7 @@ export async function campaignsMenu(s: Session) {
   guard(s, "view");
   const rows = await db.select().from(schema.campaign).orderBy(desc(schema.campaign.createdAt));
   const { by } = await countsFor(rows.map((r) => r.id));
-  const dialerEnabled = envFlags().dialerEnabled;
+  const dialerEnabled = dialerOn(await getSettings());
   return rows.map((c) => { const n = by.get(c.id)!; return { id: c.id, name: c.name, status: c.status, display: displayStatus(c.status, dialerEnabled), dialed: n.leads - n.toGo - n.skipped, leads: n.leads, booked: n.bookedLeads, createdAt: c.createdAt.toISOString() }; });
 }
 

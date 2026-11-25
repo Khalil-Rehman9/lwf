@@ -4,6 +4,7 @@ import { getSession, type Session } from "@/lib/auth";
 import { ForbiddenError, UnauthorizedError } from "@/lib/rbac";
 import { ConflictError } from "@/lib/actions-core";
 import { InputError } from "@/lib/dispatcher";
+import { clearShellCache } from "@/lib/shell-cache";
 import type { ActionResult } from "@/components/action-types";
 
 export type { ActionResult };
@@ -14,7 +15,8 @@ export async function run<T = unknown>(fn: (s: Session) => Promise<Done<T>>, opt
   try {
     const s = await getSession();
     if (!s) return { ok: false, error: "Your session expired. Sign in again." };
-    const r = await fn(s);
+    let r: Done<T>;
+    try { r = await fn(s); } finally { clearShellCache(); }
     if (opts.revalidate !== false) revalidatePath("/", "layout");
     return { ok: true, message: r?.message, data: r?.data };
   } catch (e) {

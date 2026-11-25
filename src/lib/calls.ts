@@ -3,9 +3,11 @@ import { and, eq, inArray, isNull, or, sql as dsql, gt, lt } from "drizzle-orm";
 import { db, schema, type Exec } from "@/db";
 import type { Settings } from "./settings";
 import { getSettings } from "./settings";
-import type { ConversationData } from "./elevenlabs";
+import { isQuotaText, type ConversationData } from "./elevenlabs";
+import { noteCreditsRefused } from "./credits";
 import { runQa } from "./qa";
 import { log } from "./util";
+import { addDncTx } from "./dnc";
 import { ptParts, ptToUtc } from "./time";
 
 export type Call = typeof schema.call.$inferSelect;
@@ -40,17 +42,27 @@ export async function setOutcome(callId: string, outcome: Outcome, source: Outco
   });
 }
 
-export function isStale(c: Pick<Call, "status" | "createdAt" | "answeredAt" | "startedAt">, s: Pick<Settings, "staleQueuedMin" | "staleInProgressMin">, now: Date): boolean {
+/** A call that no provider has an id for, or one the operator already asked to hang up, has nothing left to wait for: the reconciler asks the providers once after this long. */
+export const EARLY_STALE_MS = 60_000;
+export function isStale(c: Pick<Call, "status" | "createdAt" | "answeredAt" | "startedAt"> & Partial<Pick<Call, "twilioCallSid" | "elevenConversationId" | "endedBy" | "updatedAt">>, s: Pick<Settings, "staleQueuedMin" | "staleInProgressMin">, now: Date): boolean {
   if (c.status === "ended") return false;
+  if (c.endedBy === "operator" && c.updatedAt && now.getTime() - c.updatedAt.getTime() > EARLY_STALE_MS) return true;
+  if (c.status !== "in_progress" && c.twilioCallSid === null && c.elevenConversationId === null && now.getTime() - c.createdAt.getTime() > EARLY_STALE_MS) return true;
   if (c.status === "in_progress") return now.getTime() - (c.answeredAt ?? c.startedAt ?? c.createdAt).getTime() > s.staleInProgressMin * 60_000;
   return now.getTime() - c.createdAt.getTime() > s.staleQueuedMin * 60_000;
 }
+
+/** SQL twin of the early rules in isStale. */
+const earlyStaleSql = (now: Date) => { const cut = new Date(now.getTime() - EARLY_STALE_MS).toISOString(); return and(
+  inArray(schema.call.status, ["queued", "dialing", "ringing", "in_progress"]),
+  or(and(eq(schema.call.endedBy, "operator"), lt(schema.call.updatedAt, dsql`${cut}::timestamptz`)),
+    and(inArray(schema.call.status, ["queued", "dialing", "ringing"]), isNull(schema.call.twilioCallSid), isNull(schema.call.elevenConversationId), lt(schema.call.createdAt, dsql`${cut}::timestamptz`))))!; };
 
 /** Calls occupying a line right now: not ended, not stale, not seeded. */
 export async function activeLines(now: Date, s: Pick<Settings, "staleQueuedMin" | "staleInProgressMin">, exec: Exec = db): Promise<number> {
   const qCut = new Date(now.getTime() - s.staleQueuedMin * 60_000); const pCut = new Date(now.getTime() - s.staleInProgressMin * 60_000);
   const [r] = await exec.select({ n: dsql<number>`count(*)::int` }).from(schema.call).where(and(
-    eq(schema.call.isSeeded, false),
+    eq(schema.call.isSeeded, false), dsql`not coalesce(${earlyStaleSql(now)}, false)`,
     or(
       and(inArray(schema.call.status, ["queued", "dialing", "ringing"]), gt(schema.call.createdAt, qCut)),
       and(eq(schema.call.status, "in_progress"), gt(dsql`coalesce(${schema.call.answeredAt}, ${schema.call.startedAt}, ${schema.call.createdAt})`, dsql`${pCut.toISOString()}::timestamptz`)),
@@ -96,6 +108,8 @@ export async function finalizeCall(callId: string, now = new Date()) {
     let maxAttempts = 3;
     if (c.campaignId) { const [cm] = await tx.select({ m: schema.campaign.maxAttemptsPerLead }).from(schema.campaign).where(eq(schema.campaign.id, c.campaignId)); if (cm) maxAttempts = cm.m; }
     const o = c.outcome;
+    // "Take me off" must reach DNC even if the add_to_dnc tool never ran (LLM skipped it or it failed). Idempotent with the tool. Demo leads only ring a team phone.
+    if (o === "removed" && c.source !== "call_me" && c.source !== "seed") await addDncTx(tx, { phoneE164: l.phoneE164, reason: "agent_request", leadId: l.id, callId: c.id, actor: "agent", setLeadRemoved: true });
     const sticky = l.status === "booked" || l.status === "removed";
     let leadStatus: typeof l.status | null = null;
     if (o === "booked") leadStatus = "booked"; else if (o === "removed") leadStatus = "removed"; else if (!sticky) {
@@ -157,8 +171,20 @@ export async function ingestConversation(callId: string, conv: ConversationData,
   if (conv.status === "done" || conv.status === "failed") {
     const end = c.startedAt && (conv.durationSec ?? c.durationSec) != null ? new Date((patch.startedAt ?? c.startedAt)!.getTime() + (conv.durationSec ?? c.durationSec ?? 0) * 1000) : now;
     await advanceStatus(callId, "ended", { endedAt: c.endedAt ?? end }, db, now);
-    if (conv.status === "failed") await setOutcome(callId, "failed", "analysis", now);
+    if (conv.status === "failed") {
+      await setOutcome(callId, "failed", "analysis", now);
+      if (conv.terminationReason && isQuotaText(conv.terminationReason)) {
+        const note = { failure_reason: "provider_quota", ...(analysis.summary_line ? {} : { summary_line: "Not placed: ElevenLabs credits were used up." }) };
+        await db.update(schema.call).set({ analysis: dsql`coalesce(${schema.call.analysis}, '{}'::jsonb) || ${JSON.stringify(note)}::jsonb` }).where(eq(schema.call.id, callId));
+        await noteCreditsRefused(now);
+      }
+    }
     let mapped = analysis.outcome ? ANALYSIS_OUTCOME[analysis.outcome.toLowerCase().replace(/[\s-]+/g, "_")] : undefined;
+    // The model's summary can say "booked" after a slot_taken refusal. Only a Booking row makes a call booked (seeds have no real booking); otherwise the lead stays callable and the call is flagged for review.
+    if (mapped === "booked" && !c.isSeeded) {
+      const [bk] = await db.select({ id: schema.booking.id }).from(schema.booking).where(eq(schema.booking.callId, callId)).limit(1);
+      if (!bk) { mapped = "callback"; await db.update(schema.call).set({ analysis: dsql`coalesce(${schema.call.analysis}, '{}'::jsonb) || ${JSON.stringify({ outcome_unverified: "booked" })}::jsonb` }).where(eq(schema.call.id, callId)); }
+    }
     if (!mapped) { const [cur] = await db.select({ o: schema.call.outcome }).from(schema.call).where(eq(schema.call.id, callId)); if (!cur.o && conv.status === "done") mapped = conv.transcript.some((t) => t.role === "user") ? "declined" : "no_answer"; }
     if (mapped) await setOutcome(callId, mapped, "analysis", now);
     await finalizeCall(callId, now);
@@ -191,42 +217,50 @@ export async function refetchRecording(callId: string): Promise<{ ok: boolean }>
 
 // ---------- reconciler / backfill ----------
 const TWILIO_FINAL = ["completed", "busy", "no-answer", "failed", "canceled"];
-export async function reconcileStale(now = new Date()): Promise<{ checked: number; synced: number; timedOut: number; live: number }> {
+export type ReconcileResult = "synced" | "live" | "closed";
+/** Ask both providers once about one open call and move it forward; closes it only when neither knows it as running. */
+export async function reconcileCall(c: Call, now = new Date()): Promise<ReconcileResult> {
   const { getEleven } = await import("./elevenlabs"); const { getTwilio } = await import("./twilio");
+  // ElevenLabs outbound calls have no per-call Twilio statusCallback, so a live call can sit in "dialing" with no webhook: ask both providers before giving up on it.
+  let resolved = false; let stillLive: "ringing" | "answered" | null = null; let answeredAt: Date | null = null;
+  try {
+    if (c.twilioCallSid) {
+      const t = await getTwilio().fetchCall(c.twilioCallSid);
+      if (t && TWILIO_FINAL.includes(t.status)) { await applyTwilioStatus({ callSid: c.twilioCallSid, callStatus: t.status, answeredBy: t.answeredBy, durationSec: t.durationSec }, now); resolved = true; }
+      else if (t && t.status === "in-progress") stillLive = "answered";
+      else if (t && (t.status === "ringing" || t.status === "queued")) stillLive = "ringing";
+    }
+    if (c.elevenConversationId) {
+      const conv = await getEleven().getConversation(c.elevenConversationId);
+      if (conv && (conv.status === "done" || conv.status === "failed")) { await ingestConversation(c.id, conv, now); resolved = true; }
+      else if (conv && !resolved && (conv.status === "in_progress" || conv.status === "processing")) { stillLive = "answered"; answeredAt = conv.startedAtUnix ? new Date(conv.startedAtUnix * 1000) : null; }
+    }
+  } catch (e) { log("reconcile.error", { callId: c.id, err: (e as Error).message.slice(0, 80) }); }
+  if (resolved) return "synced";
+  if (stillLive) {
+    // Not stuck: never time out a call a provider still reports as running. Status only moves forward.
+    if (stillLive === "answered") await advanceStatus(c.id, "in_progress", { answeredAt: c.answeredAt ?? answeredAt ?? now, startedAt: c.startedAt ?? answeredAt ?? now }, db, now);
+    else await advanceStatus(c.id, "ringing", {}, db, now);
+    return "live";
+  }
+  if (await advanceStatus(c.id, "ended", { endedAt: now, endedBy: c.endedBy ?? "reconciler" }, db, now)) {
+    // No provider id at all: the line never connected, so it failed (not "timed out" while waiting for a webhook).
+    await setOutcome(c.id, !c.twilioCallSid && !c.elevenConversationId ? "failed" : "timed_out", "reconciler", now); await finalizeCall(c.id, now);
+    return "closed";
+  }
+  return "synced";
+}
+
+export async function reconcileStale(now = new Date()): Promise<{ checked: number; synced: number; timedOut: number; live: number }> {
   const s = await getSettings();
   const qCut = new Date(now.getTime() - s.staleQueuedMin * 60_000); const pCut = new Date(now.getTime() - s.staleInProgressMin * 60_000);
   const stale = await db.select().from(schema.call).where(or(
     and(inArray(schema.call.status, ["queued", "dialing", "ringing"]), lt(schema.call.createdAt, qCut)),
     and(eq(schema.call.status, "in_progress"), lt(dsql`coalesce(${schema.call.answeredAt}, ${schema.call.startedAt}, ${schema.call.createdAt})`, dsql`${pCut.toISOString()}::timestamptz`)),
+    earlyStaleSql(now),
   )).limit(50);
   let synced = 0, timedOut = 0, live = 0;
-  for (const c of stale) {
-    // ElevenLabs outbound calls have no per-call Twilio statusCallback, so a live call can sit in "dialing" with no webhook: ask both providers before giving up on it.
-    let resolved = false; let stillLive: "ringing" | "answered" | null = null; let answeredAt: Date | null = null;
-    try {
-      if (c.twilioCallSid) {
-        const t = await getTwilio().fetchCall(c.twilioCallSid);
-        if (t && TWILIO_FINAL.includes(t.status)) { await applyTwilioStatus({ callSid: c.twilioCallSid, callStatus: t.status, answeredBy: t.answeredBy, durationSec: t.durationSec }, now); resolved = true; }
-        else if (t && t.status === "in-progress") stillLive = "answered";
-        else if (t && (t.status === "ringing" || t.status === "queued")) stillLive = "ringing";
-      }
-      if (c.elevenConversationId) {
-        const conv = await getEleven().getConversation(c.elevenConversationId);
-        if (conv && (conv.status === "done" || conv.status === "failed")) { await ingestConversation(c.id, conv, now); resolved = true; }
-        else if (conv && !resolved && (conv.status === "in_progress" || conv.status === "processing")) { stillLive = "answered"; answeredAt = conv.startedAtUnix ? new Date(conv.startedAtUnix * 1000) : null; }
-      }
-    } catch (e) { log("reconcile.error", { callId: c.id, err: (e as Error).message.slice(0, 80) }); }
-    if (resolved) { synced++; continue; }
-    if (stillLive) {
-      // Not stuck: never time out a call a provider still reports as running. Status only moves forward.
-      if (stillLive === "answered") await advanceStatus(c.id, "in_progress", { answeredAt: c.answeredAt ?? answeredAt ?? now, startedAt: c.startedAt ?? answeredAt ?? now }, db, now);
-      else await advanceStatus(c.id, "ringing", {}, db, now);
-      live++; continue;
-    }
-    if (await advanceStatus(c.id, "ended", { endedAt: now, endedBy: "reconciler" }, db, now)) {
-      await setOutcome(c.id, "timed_out", "reconciler", now); await finalizeCall(c.id, now); timedOut++;
-    }
-  }
+  for (const c of stale) { const r = await reconcileCall(c, now); if (r === "synced") synced++; else if (r === "live") live++; else timedOut++; }
   return { checked: stale.length, synced, timedOut, live };
 }
 

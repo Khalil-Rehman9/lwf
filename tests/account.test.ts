@@ -27,6 +27,11 @@ beforeEach(async () => {
 });
 
 describe("changeOwnPassword", () => {
+  it("a new password of only spaces (or tabs) is refused as blank and nothing changes", async () => {
+    const s = users.operator; const before = await hashOf(s.userId);
+    for (const blank of [" ".repeat(15), "\t".repeat(14), " \u00a0 ".repeat(5)]) expect(await msg(changeOwnPassword(s, OLD, blank)), JSON.stringify(blank)).toMatch(/blank/);
+    expect(await hashOf(s.userId)).toBe(before);
+  });
   it("success: new password verifies, old does not, audit row has no secrets", async () => {
     const s = users.admin;
     await changeOwnPassword(s, OLD, NEW);

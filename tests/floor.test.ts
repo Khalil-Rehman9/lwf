@@ -3,9 +3,9 @@ import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { addDncManual } from "@/lib/actions-core";
 import { runDispatch } from "@/lib/dispatcher";
-import { setSetting } from "@/lib/settings";
+import { getSettings, setSetting } from "@/lib/settings";
 import { mockTwilio } from "@/lib/twilio";
-import { reconcileStale } from "@/lib/calls";
+import { activeLines, isStale, reconcileStale } from "@/lib/calls";
 import { endCall, scheduleCallback, setDialerPaused, skipQueuedLead } from "@/lib/floor-ops";
 import { bookedLast7Days, callbackSlots, callsPerHourToday, floorView, nextDialStart, ordinal, queueEta, queuePreview, systemItems, DEFAULT_CALL_SEC } from "@/lib/read-floor";
 import { mkCall, mkLead, NOW, resetDb, resetMocks, seedBasics, sess } from "./helpers";
@@ -107,6 +107,8 @@ describe("floor aggregates and view", () => {
   });
 });
 
+const callRow = async (id: string) => (await db.select().from(schema.call).where(eq(schema.call.id, id)))[0];
+
 describe("floor actions", () => {
   it("End call: calls_manage, Twilio hang-up (mock), audited, reconciler then ends it", async () => {
     const c = await mkCall(await mkLead(), { createdAt: new Date(NOW.getTime() - 30 * M), answeredAt: new Date(NOW.getTime() - 30 * M), startedAt: new Date(NOW.getTime() - 30 * M) });
@@ -121,6 +123,38 @@ describe("floor actions", () => {
     expect(await endCall(op, c.id)).toEqual({ ended: false, already: true });
     const q = await mkCall(await mkLead(), { status: "queued", twilioCallSid: null });
     await expect(endCall(op, q.id)).rejects.toThrow(/not connected/);
+  });
+  it("End call asks the providers right away: the call is ended at once, with no wait for the stale limit", async () => {
+    const c = await mkCall(await mkLead(), { createdAt: new Date(), answeredAt: new Date(), startedAt: new Date() });
+    await endCall(op, c.id);
+    expect(await callRow(c.id)).toMatchObject({ status: "ended", endedBy: "operator" });
+  });
+  it("End call while the provider still says the call is running keeps it live, then it is stale after 60 s and closed once the line is gone", async () => {
+    const c = await mkCall(await mkLead(), { createdAt: NOW, answeredAt: NOW, startedAt: NOW });
+    mockTwilio.endCall = async () => { /* provider accepted, but still reports in-progress */ }; mockTwilio.calls.set(c.twilioCallSid!, { status: "in-progress", durationSec: null });
+    try { await endCall(op, c.id); } finally { delete (mockTwilio as { endCall?: unknown }).endCall; }
+    expect((await callRow(c.id)).status, "provider says live: not closed").toBe("in_progress");
+    const st = await getSettings(); const row = await callRow(c.id);
+    expect(isStale(row, st, new Date(row.updatedAt.getTime() + 30_000)), "Ending shows for at most 60 s").toBe(false);
+    expect(isStale(row, st, new Date(row.updatedAt.getTime() + 61_000))).toBe(true);
+    const tile = (v: Awaited<ReturnType<typeof floorView>>) => v.tiles.find((t) => t.kind === "live" && t.callId === c.id) as { ending: boolean; stale: boolean };
+    const early = await floorView(op, new Date(row.updatedAt.getTime() + 30_000)); expect(tile(early)).toMatchObject({ ending: true, stale: false });
+    const late = await floorView(op, new Date(row.updatedAt.getTime() + 61_000)); expect(tile(late), "Ending is shown for 60 s at most").toMatchObject({ ending: false, stale: true });
+    mockTwilio.calls.set(c.twilioCallSid!, { status: "completed", durationSec: 20 });
+    expect(await reconcileStale(new Date(row.updatedAt.getTime() + 61_000))).toMatchObject({ checked: 1, synced: 1 });
+    expect((await callRow(c.id)).status).toBe("ended");
+  });
+  it("a call with no provider id after 60 s is closed as failed; a real in-progress call or a younger one is left alone", async () => {
+    const [a, b, d] = await Promise.all([mkLead(), mkLead(), mkLead()]); const ago = (s: number) => new Date(NOW.getTime() - s * 1000);
+    const noId = await mkCall(a, { status: "dialing", twilioCallSid: null, elevenConversationId: null, createdAt: ago(61), startedAt: ago(61) });
+    const young = await mkCall(b, { status: "dialing", twilioCallSid: null, elevenConversationId: null, createdAt: ago(30), startedAt: ago(30) });
+    const live = await mkCall(d, { status: "in_progress", createdAt: ago(300), answeredAt: ago(240), startedAt: ago(240) });
+    const st = await getSettings();
+    expect(isStale(noId, st, NOW)).toBe(true); expect(isStale(young, st, NOW)).toBe(false); expect(isStale(live, st, NOW), "a real in-progress call keeps its long limit").toBe(false);
+    expect(await activeLines(NOW, st), "the stuck row no longer holds a line").toBe(2);
+    expect(await reconcileStale(NOW)).toMatchObject({ checked: 1, timedOut: 1 });
+    expect(await callRow(noId.id)).toMatchObject({ status: "ended", outcome: "failed", outcomeSource: "reconciler" });
+    expect((await callRow(young.id)).status).toBe("dialing"); expect((await callRow(live.id)).status, "in-progress call is not closed by mistake").toBe("in_progress");
   });
   it("Pause stops the dispatcher; Resume lets it dial", async () => {
     await mkCampaign([await mkLead()]);

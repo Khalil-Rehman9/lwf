@@ -17,7 +17,11 @@ async function valid(token: string | undefined) {
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   if (isPublic(pathname)) return NextResponse.next();
-  if (await valid(req.cookies.get(COOKIE)?.value)) return NextResponse.next();
+  if (await valid(req.cookies.get(COOKIE)?.value)) {
+    // The app layout reads the path to answer 404 for missing detail pages before any loading UI streams.
+    const headers = new Headers(req.headers); headers.set("x-pathname", pathname);
+    return NextResponse.next({ request: { headers } });
+  }
   if (pathname.startsWith("/api/")) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const url = req.nextUrl.clone(); url.pathname = "/login"; url.search = ""; url.searchParams.set("next", pathname);
   return NextResponse.redirect(url);

@@ -10,6 +10,7 @@ import { floorSnapshot } from "./queries";
 import { getSettings, envFlags, type Settings } from "./settings";
 import { evaluateGates, GATE } from "./gates";
 import { pickVariant } from "./dispatcher";
+import { holidayRows } from "./holidays";
 import { ACTIVE_STATUSES, isStale } from "./calls";
 import { furthestStep, type StepTurn } from "./steps";
 import { nextStep } from "./next-step";
@@ -135,7 +136,7 @@ export async function queuePreview(s: Session, n = 24, now = new Date(), setting
   const [dncRows, busyRows, hol] = await Promise.all([
     phones.length ? db.select({ p: schema.dnc.phoneE164 }).from(schema.dnc).where(inArray(schema.dnc.phoneE164, phones)) : Promise.resolve([]),
     leadIds.length ? db.select({ id: schema.call.leadId }).from(schema.call).where(and(inArray(schema.call.leadId, leadIds), inArray(schema.call.status, ACTIVE_STATUSES))) : Promise.resolve([]),
-    db.select({ d: schema.holiday.date }).from(schema.holiday).where(gte(schema.holiday.date, datePT(now))),
+    holidayRows(datePT(now), null),
   ]);
   const dnc = new Set(dncRows.map((r) => r.p)); const busy = new Set(busyRows.map((r) => r.id));
   const ok = rows.filter(({ cl, campaign, lead }) => {
@@ -143,14 +144,14 @@ export async function queuePreview(s: Session, n = 24, now = new Date(), setting
     return evaluateGates({
       now, source: "campaign", variant, killSwitch: false, effectiveMode: mode, testNumbers: st.testNumbers, dialerEnabled: true,
       window: { startHour: 0, endHour: 24 }, holidays: new Set(),
-      lead: { id: lead.id, phoneE164: lead.phoneE164, phoneType: lead.phoneType, suppressed: lead.suppressed, consent: lead.consent, attempts: lead.attempts, lastCalledAt: lead.lastCalledAt },
+      lead: { id: lead.id, phoneE164: lead.phoneE164, phoneType: lead.phoneType, suppressed: lead.suppressed, consent: lead.consent, attempts: lead.attempts, lastCalledAt: lead.lastCalledAt, status: lead.status },
       dnc: dnc.has(lead.phoneE164), activeCallForLead: busy.has(lead.id), campaign: { maxAttempts: campaign.maxAttemptsPerLead, cellOnly: campaign.cellOnly },
       isCallbackDue: lead.status === "callback" && !!lead.nextCallAt && lead.nextCallAt <= now, cooldownHours: st.cooldownHours,
       minutesUsedMonth: 0, minutesCap: 1, activeLines: 0, maxConcurrent: 1,
     }, { skip: GLOBAL_GATES }).ok;
   });
   const paused = st.killSwitch !== false ? "kill_switch" as const : !env.dialerEnabled ? "dialer_off" as const : st.dialerPaused ? "paused" as const : null;
-  const start = paused ? null : nextDialStart(now, { startHour: st.windowStartHour, endHour: st.windowEndHour }, new Set(hol.map((h) => h.d)));
+  const start = paused ? null : nextDialStart(now, { startHour: st.windowStartHour, endHour: st.windowEndHour }, new Set(hol.map((h) => h.date)));
   const avg = await avgCallSec(now);
   const items = ok.slice(0, n).map(({ cl, campaign, lead }, i) => ({
     leadId: lead.id, campaignId: campaign.id, campaign: campaign.name, name: lead.ownerNames, city: lead.city, zip: lead.zip,
@@ -238,7 +239,7 @@ export async function floorView(s: Session, now = new Date()) {
     db.select({ name: schema.campaign.name }).from(schema.campaign).where(eq(schema.campaign.status, "running")).orderBy(asc(schema.campaign.createdAt)),
     db.select({ c: schema.call, l: schema.lead }).from(schema.call).innerJoin(schema.lead, eq(schema.lead.id, schema.call.leadId))
       .where(and(eq(schema.call.isSeeded, false), eq(schema.call.status, "ended"), gte(schema.call.createdAt, today))).orderBy(desc(schema.call.createdAt)).limit(60),
-    db.select({ d: schema.holiday.date }).from(schema.holiday).where(eq(schema.holiday.date, datePT(now))),
+    holidayRows(datePT(now), datePT(now)),
   ]);
 
   // Live tiles: line numbers by start order among calls that hold a line.
@@ -246,7 +247,7 @@ export async function floorView(s: Session, now = new Date()) {
   const endingRows = snap.liveCalls.length ? await db.select({ id: schema.call.id }).from(schema.call).where(and(inArray(schema.call.id, snap.liveCalls.map((c) => c.id)), eq(schema.call.endedBy, "operator"))) : [];
   const ending = new Set(endingRows.map((r) => r.id));
   const live: LiveTile[] = snap.liveCalls.map((c) => ({
-    kind: "live", key: `call:${c.id}`, callId: c.id, ending: ending.has(c.id), leadId: c.leadId, name: c.leadName, city: c.city, status: c.status, stale: c.stale, elapsedSec: c.elapsedSec,
+    kind: "live", key: `call:${c.id}`, callId: c.id, ending: ending.has(c.id) && !c.stale, leadId: c.leadId, name: c.leadName, city: c.city, status: c.status, stale: c.stale, elapsedSec: c.elapsedSec,
     step: c.progressStep, variant: c.variant, campaign: c.campaign, line: c.stale ? null : holding.findIndex((x) => x.id === c.id) + 1, dialed: c.dialed, startedAt: c.startedAt,
   }));
   const liveLeads = new Set(live.map((t) => t.leadId));
@@ -304,7 +305,7 @@ export async function floorView(s: Session, now = new Date()) {
   const nextCb = callbacks.find((c) => c.nextCallAt && c.nextCallAt > now.toISOString()) ?? callbacks[0] ?? null;
 
   const holiday = hol.length > 0;
-  const opensAt = nextDialStart(now, win, new Set(hol.map((h) => h.d)));
+  const opensAt = nextDialStart(now, win, new Set(hol.map((h) => h.date)));
   const windowOpen = !!opensAt && opensAt.getTime() === now.getTime();
   const [smsQueued] = await db.select({ n: count() }).from(schema.sms).where(and(eq(schema.sms.direction, "out"), inArray(schema.sms.status, ["logged_only", "queued"])));
   const dialer = settings.killSwitch !== false ? "kill_switch" : !env.dialerEnabled ? "off" : settings.dialerPaused ? "paused" : "running";

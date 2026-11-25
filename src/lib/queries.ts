@@ -7,6 +7,7 @@ import { guard } from "./actions-core";
 import { maskPhone } from "./mask";
 import { maskPhonesInText, maskDeep } from "./util";
 import { getSettings, envFlags, effectiveMode } from "./settings";
+import { creditState, creditView } from "./credits";
 import { activeLines, minutesUsedThisMonth, isStale, ACTIVE_STATUSES } from "./calls";
 import { generateSlots } from "./availability";
 import { ptParts, ptToUtc, fmtPT } from "./time";
@@ -46,7 +47,7 @@ export async function floorSnapshot(s: Session, now = new Date()) {
   const groups = new Map<string, number>(); for (const c of liveCards) if (!c.stale) groups.set(c.campaign ?? c.source, (groups.get(c.campaign ?? c.source) ?? 0) + 1);
   const bookedToday = await db.select({ b: schema.booking, l: schema.lead }).from(schema.booking).leftJoin(schema.lead, eq(schema.lead.id, schema.booking.leadId))
     .where(and(gte(schema.booking.createdAt, today), inArray(schema.booking.status, ["booked", "confirmed", "moved"]))).orderBy(asc(schema.booking.startAt));
-  const callbacks = await db.select().from(schema.lead).where(and(eq(schema.lead.status, "callback"), REAL_LEAD)).orderBy(asc(schema.lead.nextCallAt)).limit(50);
+  const callbacks = await db.select().from(schema.lead).where(and(eq(schema.lead.status, "callback"), eq(schema.lead.suppressed, false), REAL_LEAD)).orderBy(asc(schema.lead.nextCallAt)).limit(50);
   const [toMake] = await db.select({ n: count() }).from(schema.campaignLead).innerJoin(schema.campaign, eq(schema.campaign.id, schema.campaignLead.campaignId)).where(and(eq(schema.campaign.status, "running"), eq(schema.campaignLead.state, "pending")));
   return {
     header: { activeLines: lines, callsToday: t.calls, bookedToday: t.booked, groups: [...groups].map(([name, n]) => ({ name, n })) },
@@ -84,9 +85,10 @@ const callRow = ({ c, l }: { c: typeof schema.call.$inferSelect; l: typeof schem
 });
 export async function listCalls(s: Session, f: CallFilters = {}, now = new Date()) {
   guard(s, "view");
-  const size = Math.min(f.pageSize ?? 50, 200); const page = Math.max(1, f.page ?? 1);
-  const rows = await db.select({ c: schema.call, l: schema.lead }).from(schema.call).innerJoin(schema.lead, eq(schema.lead.id, schema.call.leadId)).where(callWhere(f)).orderBy(desc(schema.call.createdAt)).limit(size).offset((page - 1) * size);
+  const size = Math.min(f.pageSize ?? 50, 200);
   const [tot] = await db.select({ n: count() }).from(schema.call).where(callWhere(f));
+  const page = Math.min(Math.max(1, f.page ?? 1), Math.max(1, Math.ceil(tot.n / size))); // a page past the end shows the last page
+  const rows = await db.select({ c: schema.call, l: schema.lead }).from(schema.call).innerJoin(schema.lead, eq(schema.lead.id, schema.call.leadId)).where(callWhere(f)).orderBy(desc(schema.call.createdAt)).limit(size).offset((page - 1) * size);
   const ctx = await nextStepContext(rows.map((r) => r.c));
   return {
     rows: rows.map((r) => ({ ...callRow(r), city: r.l.city, phone: maskPhone(r.l.phoneE164), furthestStep: furthestStep(r.c, ctx.tools.filter((t) => t.callId === r.c.id), turns(r.c.transcript)), next: nextStepFor(r, ctx, now) })),
@@ -125,7 +127,7 @@ export async function callsSummary(s: Session, f: CallFilters = {}, now = new Da
   const [byOutcome, byDay, byVariant, [qa]] = await Promise.all([
     db.select({ outcome: schema.call.outcome, n: count() }).from(schema.call).where(where).groupBy(schema.call.outcome),
     db.select({ day, calls: count(), booked }).from(schema.call).where(where).groupBy(day),
-    db.select({ variant: schema.call.variant, calls: count(), booked }).from(schema.call).where(where).groupBy(schema.call.variant),
+    db.select({ variant: schema.call.variant, calls: dsql<number>`count(*) filter (where ${schema.call.status} = 'ended')::int`, booked }).from(schema.call).where(where).groupBy(schema.call.variant),
     db.select({ checked: dsql<number>`count(*) filter (where ${schema.call.qaChecks} is not null)::int`, failed: dsql<number>`count(*) filter (where ${QA_FAIL})::int` }).from(schema.call).where(where),
   ]);
   const outcomes: Record<string, number> = {}; let inProgress = 0;
@@ -210,12 +212,13 @@ export type LeadFilters = { zip?: string; city?: string; cellOnly?: boolean; sta
 export const DNC_EXISTS = dsql`exists (select 1 from dnc d where d.phone_e164 = "lead"."phone_e164")`;
 export function leadWhere(f: LeadFilters): SQL | undefined {
   const q = f.search?.trim(); const digits = q?.replace(/\D/g, "");
+  const like = "%" + (q ?? "").replace(/[\\%_]/g, "\\$&") + "%"; // a typed % or _ means itself, not "anything"
   return and(
     REAL_LEAD, f.zip ? eq(schema.lead.zip, f.zip) : undefined, f.city ? dsql`lower(${schema.lead.city}) = ${f.city.toLowerCase()}` : undefined,
     f.cellOnly ? eq(schema.lead.phoneType, "cell") : undefined, f.status ? eq(schema.lead.status, f.status as never) : undefined,
     f.suppressed !== undefined ? eq(schema.lead.suppressed, f.suppressed) : undefined, f.consent !== undefined ? eq(schema.lead.consent, f.consent) : undefined,
     f.approved !== undefined ? eq(schema.lead.approved, f.approved) : undefined, f.dnc === undefined ? undefined : f.dnc ? DNC_EXISTS : dsql`not ${DNC_EXISTS}`,
-    q ? or(dsql`${schema.lead.ownerNames} ilike ${"%" + q.replace(/[%_]/g, "") + "%"}`, dsql`${schema.lead.address} ilike ${"%" + q.replace(/[%_]/g, "") + "%"}`, digits && digits.length >= 4 ? dsql`${schema.lead.phoneE164} like ${"%" + digits}` : undefined) : undefined,
+    q ? or(dsql`${schema.lead.ownerNames} ilike ${like}`, dsql`${schema.lead.address} ilike ${like}`, /^\d{3,5}$/.test(q) ? dsql`${schema.lead.zip} like ${q + "%"}` : undefined, digits && digits.length >= 4 ? dsql`${schema.lead.phoneE164} like ${"%" + digits}` : undefined) : undefined,
   );
 }
 export async function listLeads(s: Session, f: LeadFilters = {}) {
@@ -320,6 +323,9 @@ export async function healthView(s: Session, now = new Date()) {
     if (placed.n > 0) alerts.push({ code: "no_elevenlabs_webhook", message: "No ElevenLabs post-call webhook seen yet although calls were placed. Check the webhook in ElevenLabs (URL and signing secret) or run agents:sync." });
   }
   if (staleCalls > 0) alerts.push({ code: "stale_calls", message: `${staleCalls} stale call(s) waiting for the reconciler` });
+  const credits = creditView(settings.elevenCredits, now);
+  if (credits.state === "critical") alerts.push({ code: "eleven_credits", message: "ElevenLabs credits are used up. Calls will fail until you top up." });
+  else if (credits.state === "warn") alerts.push({ code: "eleven_credits_low", message: `ElevenLabs credits are ${credits.pct}% used${credits.resetPT ? `, reset ${credits.resetPT}` : ""}.` });
   const disp = cron.find((c) => c.name === "dispatch");
   if (env.dialerEnabled && settings.killSwitch === false && disp && (disp.ageMin == null || disp.ageMin > 5)) alerts.push({ code: "dispatcher_not_running", message: "Dialer is on but the dispatcher has not run in the last 5 minutes" });
   for (const c of cron) if (c.ok === false) alerts.push({ code: "cron_failed", message: `Last ${c.name} run failed` });
@@ -328,7 +334,7 @@ export async function healthView(s: Session, now = new Date()) {
     generatedAt: now.toISOString(), mode: effectiveMode(settings), killSwitch: settings.killSwitch, dialerEnabled: env.dialerEnabled,
     webhooks, silenceThresholdMin: WEBHOOK_SILENCE_MIN, calls: { active: activeCalls, stale: staleCalls },
     errors24h: { callsFailed: callErr.failed, callsTimedOut: callErr.timedOut, smsFailed: smsErr.n, cronFailed: cronErr.n, total: callErr.failed + callErr.timedOut + smsErr.n + cronErr.n },
-    cron, alerts, ok: alerts.length === 0,
+    cron, alerts, credits, ok: alerts.length === 0,
   };
 }
 
@@ -386,7 +392,7 @@ export async function listCampaignsView(s: Session) {
 export async function shellView(s: Session, now = new Date()) {
   guard(s, "view");
   const settings = await getSettings();
-  const [calls, upcoming, leads, toMake, campaigns, dncN, qaFail, smsHeld] = await Promise.all([
+  const [calls, upcoming, leads, toMake, campaigns, dncN, qaFail, smsHeld, cbDue] = await Promise.all([
     db.select({ n: count() }).from(schema.call).where(eq(schema.call.isSeeded, false)),
     db.select({ n: count() }).from(schema.booking).where(and(gte(schema.booking.startAt, now), inArray(schema.booking.status, ["booked", "confirmed", "moved"]))),
     db.select({ n: count() }).from(schema.lead).where(REAL_LEAD),
@@ -395,9 +401,10 @@ export async function shellView(s: Session, now = new Date()) {
     db.select({ n: count() }).from(schema.dnc),
     db.select({ n: count() }).from(schema.call).where(and(eq(schema.call.isSeeded, false), QA_FAIL)),
     db.select({ n: count() }).from(schema.sms).where(and(eq(schema.sms.direction, "out"), eq(schema.sms.status, "logged_only"))),
+    db.select({ n: count() }).from(schema.lead).where(and(REAL_LEAD, eq(schema.lead.status, "callback"), eq(schema.lead.suppressed, false), lte(schema.lead.nextCallAt, now))),
   ]);
   return {
     counts: { calls: calls[0].n, calendar: upcoming[0].n, leads: leads[0].n, queue: toMake[0].n, campaigns: campaigns[0].n, dnc: dncN[0].n, qaFailing: qaFail[0].n },
-    mode: effectiveMode(settings), killSwitch: settings.killSwitch, smsEnabled: settings.smsEnabled, smsHeld: smsHeld[0].n,
+    mode: effectiveMode(settings), killSwitch: settings.killSwitch, smsEnabled: settings.smsEnabled, smsHeld: smsHeld[0].n, callbacksDue: cbDue[0].n, credits: creditState(settings.elevenCredits, now),
   };
 }

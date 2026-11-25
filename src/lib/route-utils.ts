@@ -23,6 +23,17 @@ export function errorResponse(e: unknown) {
   return json({ error: "server_error" }, 500);
 }
 
+/** Bytes with Accept-Ranges and one-range support (206 / 416), so players can seek and iOS Safari will play it. Several ranges at once are not supported and get the whole body. */
+export function bytesResponse(bytes: Uint8Array, contentType: string, range: string | null): Response {
+  const total = bytes.byteLength; const base = { "content-type": contentType, "cache-control": "private, no-store", "accept-ranges": "bytes" };
+  const m = range ? /^bytes=(\d*)-(\d*)$/.exec(range.trim()) : null;
+  if (!m || (m[1] === "" && m[2] === "")) return new Response(bytes as unknown as BodyInit, { headers: { ...base, "content-length": String(total) } });
+  const start = m[1] === "" ? Math.max(0, total - Number(m[2])) : Number(m[1]);
+  const end = m[1] === "" || m[2] === "" ? total - 1 : Math.min(Number(m[2]), total - 1);
+  if (start >= total || start > end) return new Response(null, { status: 416, headers: { ...base, "content-range": `bytes */${total}` } });
+  return new Response(bytes.slice(start, end + 1) as unknown as BodyInit, { status: 206, headers: { ...base, "content-range": `bytes ${start}-${end}/${total}`, "content-length": String(end - start + 1) } });
+}
+
 export const bearerOk = (req: Request) => {
   const secret = env("CRON_SECRET");
   if (!secret) return false; // fail closed

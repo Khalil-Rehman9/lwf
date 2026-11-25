@@ -1,5 +1,6 @@
 "use server";
 import { createCampaign, pauseCampaign, resumeCampaign, stopCampaign, duplicateCampaign, eligiblePreview, skipCampaignLead } from "@/lib/actions-core";
+import { InputError } from "@/lib/dispatcher";
 import { run, str, bool, type ActionResult } from "./_util";
 
 const list = (v: string) => v.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
@@ -22,6 +23,7 @@ export async function campaignStatusAction(fd: FormData): Promise<ActionResult> 
   return run(async (s) => {
     const id = str(fd, "id"); const op = str(fd, "op");
     if (op === "pause") await pauseCampaign(s, id); else if (op === "resume") await resumeCampaign(s, id); else if (op === "stop") await stopCampaign(s, id); else if (op === "duplicate") await duplicateCampaign(s, id);
+    else throw new InputError("Unknown campaign action.");
     return { message: op === "duplicate" ? "Duplicated as a draft." : `Campaign ${op}d.`.replace("stopd", "stopped") };
   });
 }

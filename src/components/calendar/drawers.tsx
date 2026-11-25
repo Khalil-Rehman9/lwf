@@ -35,6 +35,7 @@ export function BookingDrawer({ b, openSlots, canEdit }: { b: BookingDetail | nu
             ["Tal calls", <span key="p" className="rc-num">{b.phone ?? "—"}</span>],
           ]} />
           <InfoBox><span className="rc-label block">From the call</span><span className="mt-1 block text-rc-text">{b.summary ?? (b.callId ? "No summary for this call yet." : "Booked by hand, no call.")}</span></InfoBox>
+          {b.notes && <InfoBox><span className="rc-label block">Note</span><span className="mt-1 block whitespace-pre-wrap break-words text-rc-text">{b.notes}</span></InfoBox>}
         </div>
         <BookingActions id={b.id} status={b.status} callId={b.callId} recording={b.hasRecording} openSlots={openSlots} canEdit={canEdit} />
         {canEdit && <details className="group"><summary className="cursor-pointer text-[13px] font-medium text-rc-text-2">Note{b.notes ? " · 1" : ""}</summary><div className="mt-2"><NoteForm id={b.id} note={b.notes} /></div></details>}

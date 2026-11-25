@@ -10,6 +10,7 @@ import { guard } from "./actions-core";
 import { getSettings, envFlags, effectiveMode } from "./settings";
 import { evaluateGates, GATE, type SkipReason } from "./gates";
 import { pickVariant } from "./dispatcher";
+import { holidayRows } from "./holidays";
 import { ptParts, ptToUtc } from "./time";
 import { datePT } from "./format-pt";
 
@@ -17,7 +18,7 @@ export type QueueState = "ready" | "callback" | "retry" | "cooldown" | "blocked"
 export type QueueInput = {
   leadId: string; campaignId: string; name: string; city: string; zip: string; campaign: string; variantMode: "A" | "B" | "AB_alternate";
   attemptNo: number; maxAttempts: number; cellOnly: boolean; leadCreatedAt: Date;
-  lead: { phoneE164: string; phoneType: "cell" | "landline" | "unknown"; suppressed: boolean; consent: boolean; attempts: number; status: string; lastCalledAt: Date | null; nextCallAt: Date | null };
+  lead: { phoneE164: string; phoneType: "cell" | "landline" | "unknown"; suppressed: boolean; consent: boolean; attempts: number; status: typeof schema.lead.$inferSelect["status"]; lastCalledAt: Date | null; nextCallAt: Date | null };
   dnc: boolean; last: { outcome: string | null; at: Date } | null;
 };
 export type QueueCtx = {
@@ -55,7 +56,7 @@ export function planQueue(items: QueueInput[], c: QueueCtx): QueueRow[] {
     // Lead-level gates only; kill switch, dialer, window and capacity are what the ETA models.
     const g = evaluateGates({
       now, source: "campaign", variant, killSwitch: false, effectiveMode: c.mode, testNumbers: [], dialerEnabled: true, window: { startHour: 0, endHour: 24 }, holidays: new Set(),
-      lead: { id: it.leadId, phoneE164: it.lead.phoneE164, phoneType: it.lead.phoneType, suppressed: it.lead.suppressed, consent: it.lead.consent, attempts: it.lead.attempts, lastCalledAt: null },
+      lead: { id: it.leadId, phoneE164: it.lead.phoneE164, phoneType: it.lead.phoneType, suppressed: it.lead.suppressed, consent: it.lead.consent, attempts: it.lead.attempts, lastCalledAt: null, status: it.lead.status },
       dnc: it.dnc, activeCallForLead: false, campaign: { maxAttempts: it.maxAttempts, cellOnly: it.cellOnly }, isCallbackDue: false, cooldownHours: 0,
       minutesUsedMonth: 0, minutesCap: 1, activeLines: 0, maxConcurrent: 1,
     }, { skip: [GATE.mode] });
@@ -108,14 +109,14 @@ export async function queueView(s: Session, f: { state?: QueueFilter; campaignId
   const [lastCalls, dncRows, hol, slotMin, running] = await Promise.all([
     ids.length ? db.selectDistinctOn([schema.call.leadId], { leadId: schema.call.leadId, outcome: schema.call.outcome, at: schema.call.createdAt }).from(schema.call).where(and(inArray(schema.call.leadId, ids), eq(schema.call.isSeeded, false))).orderBy(schema.call.leadId, desc(schema.call.createdAt)) : Promise.resolve([]),
     ids.length ? db.select({ p: schema.dnc.phoneE164 }).from(schema.dnc).where(inArray(schema.dnc.phoneE164, [...new Set(rows.map((r) => r.l.phoneE164))])) : Promise.resolve([]),
-    db.select({ d: schema.holiday.date }).from(schema.holiday).where(gte(schema.holiday.date, datePT(now))),
+    holidayRows(datePT(now), null),
     slotMinutes(now),
     db.select({ id: schema.campaign.id, name: schema.campaign.name }).from(schema.campaign).where(eq(schema.campaign.status, "running")).orderBy(asc(schema.campaign.createdAt)),
   ]);
   const last = new Map(lastCalls.map((x) => [x.leadId, { outcome: x.outcome, at: x.at }]));
   const dnc = new Set(dncRows.map((d) => d.p));
   const paused = !env.dialerEnabled || settings.killSwitch !== false;
-  const ctx: QueueCtx = { now, cooldownHours: settings.cooldownHours, lines: settings.maxConcurrent, slotMin, windowStartHour: settings.windowStartHour, windowEndHour: settings.windowEndHour, holidays: new Set(hol.map((h) => h.d)), mode: effectiveMode(settings), paused };
+  const ctx: QueueCtx = { now, cooldownHours: settings.cooldownHours, lines: settings.maxConcurrent, slotMin, windowStartHour: settings.windowStartHour, windowEndHour: settings.windowEndHour, holidays: new Set(hol.map((h) => h.date)), mode: effectiveMode(settings), paused };
   const all = planQueue(rows.map(({ cl, c, l }) => ({
     leadId: l.id, campaignId: c.id, name: l.ownerNames, city: l.city, zip: l.zip, campaign: c.name, variantMode: c.variantMode, attemptNo: cl.attemptNo, maxAttempts: c.maxAttemptsPerLead, cellOnly: c.cellOnly, leadCreatedAt: l.createdAt,
     lead: { phoneE164: l.phoneE164, phoneType: l.phoneType, suppressed: l.suppressed, consent: l.consent, attempts: l.attempts, status: l.status, lastCalledAt: l.lastCalledAt, nextCallAt: l.nextCallAt },

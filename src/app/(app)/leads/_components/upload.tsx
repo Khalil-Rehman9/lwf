@@ -12,10 +12,10 @@ const FIELD_LABEL: Record<string, string> = {
 };
 const FIELDS = Object.keys(FIELD_LABEL);
 type Mapping = Record<string, string | null>;
-type Report = { total: number; added: number; duplicate: number; invalidPhone: number; dnc: number; warnings: number };
+type Report = { total: number; added: number; duplicate: number; invalidPhone: number; invalidValue: number; dnc: number; warnings: number };
 type Preview = { headers: string[]; mapping: Mapping; report: Report; skippedReasons: Record<string, number>; skipped: { row: number; name: string; reason: string }[]; nationalDncChecked: boolean };
-export const SKIP_LABEL: Record<string, string> = { invalid_phone: "No valid phone number", dnc: "On Do not call", duplicate_existing: "Already a lead", duplicate_in_file: "Twice in this file" };
-const ERR: Record<string, string> = { file_too_large: "The file is too large (10 MB max).", phone_column_required: "Match a column to Phone first.", file_required: "Choose a file.", forbidden: "Your role cannot import leads.", unsupported_file_type: "Use a .csv or .xlsx file.", empty_file: "The file has no rows." };
+export const SKIP_LABEL: Record<string, string> = { invalid_phone: "No valid phone number", invalid_value: "A number is out of range", dnc: "On Do not call", duplicate_existing: "Already a lead", duplicate_in_file: "Twice in this file" };
+const ERR: Record<string, string> = { file_too_large: "The file is too large (10 MB max).", phone_column_required: "Match a column to Phone first.", file_required: "Choose a file.", forbidden: "Your role cannot import leads.", unsupported_file_type: "Use a .csv or .xlsx file.", empty_file: "The file has no rows.", unreadable_file: "That file could not be read. Re-save it as .xlsx or .csv and try again." };
 
 export function UploadModal() {
   return <UrlModal panel="upload" title="Upload leads"><UploadSteps /></UrlModal>;

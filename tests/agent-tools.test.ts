@@ -44,6 +44,19 @@ describe("capture_mobile_number", () => {
   });
 });
 
+describe("capture_mobile_number refuses anything that is not exactly 10 US digits, with a message that helps Alex ask again", () => {
+  it.each(["12345", "818555098", "81855509871", "212 555 01234", "000 000 0000", "+84 375 123 456", "eight one eight"])("%s", async (number) => {
+    const lead = await mkLead(); const c = await mkCall(lead);
+    const r = await T("capture_mobile_number", c.elevenConversationId!, { number });
+    expect(r.body, number).toMatchObject({ ok: false, error: "invalid_number" }); expect(String(r.body.message)).toMatch(/10 digit/); expect(String(r.body.message)).toMatch(/ask the homeowner to say the whole number again/i);
+    expect((await leadOf(lead.id)).mobileCaptured, "nothing is stored for a bad number").toBeNull();
+  });
+  it("an 11 digit number with a leading 1 is accepted as 10 digits", async () => {
+    const lead = await mkLead(); const c = await mkCall(lead);
+    expect((await T("capture_mobile_number", c.elevenConversationId!, { number: "1 (818) 555-0987" })).body).toMatchObject({ ok: true, last4: "0987" });
+  });
+});
+
 describe("idempotency by conversation + tool + args", () => {
   it("repeating a tool returns the stored result and does not repeat the effect", async () => {
     const lead = await mkLead(); const c = await mkCall(lead); const conv = c.elevenConversationId!;
@@ -106,7 +119,7 @@ describe("send_sms_summary", () => {
     const lead = await mkLead(); const c = await mkCall(lead); const conv = c.elevenConversationId!;
     expect((await T("send_sms_summary", conv)).body).toMatchObject({ ok: false, error: "no_mobile" });
     await T("capture_mobile_number", conv, { number: "818-555-0987" });
-    const r = await T("send_sms_summary", conv); expect(r.body).toMatchObject({ ok: true, smsStatus: "logged_only", textSent: false }); expect(String(r.body.message)).toMatch(/team will text them shortly/i); expect(String(r.body.message)).not.toMatch(/queued/i);
+    const r = await T("send_sms_summary", conv); expect(r.body).toMatchObject({ ok: true, smsStatus: "logged_only", textSent: false }); expect(String(r.body.message)).toMatch(/Say only: I've noted that/); expect(String(r.body.message), "no promise of a text or contact").not.toMatch(/shortly|team will|follow up/i); expect(String(r.body.message)).not.toMatch(/queued/i);
     const [sms] = await db.select().from(schema.sms); expect(sms.to).toBe(TEST_NUMBERS[0]); expect(sms.body).toContain("Reply STOP"); expect(sms.body).toContain("https://lwf.example/book");
     expect(sms.status).toBe("logged_only"); expect(mockTwilio.sent).toHaveLength(0); expect(await callOf(c.id)).toMatchObject({ outcome: null, outcomeSource: null }); // nothing was sent: no text_sent
     const lb = await mkLead(); const cb = await mkCall(lb, { variant: "B" });
@@ -130,6 +143,17 @@ describe("send_sms_summary", () => {
   });
 });
 
+describe("book_appointment re-checks lead time and horizon when the booking is created", () => {
+  it("refuses a slot under 2 hours away or more than 7 days away even when the call has no stored offer", async () => {
+    const lead = await mkLead(); const c = await mkCall(lead, { offeredSlots: null }); const conv = c.elevenConversationId!;
+    for (const [slot, why] of [["2026-12-08T20:00:00.000Z", "1 hour away"], ["2030-01-08T18:00:00.000Z", "year 2030"], ["2026-12-16T18:00:00.000Z", "8 days away"]] as const) {
+      expect((await T("book_appointment", conv, { slot })).body, why).toMatchObject({ ok: false, error: "slot_not_open" });
+    }
+    expect(await countRows("booking")).toBe(0); expect((await leadOf(lead.id)).status).toBe("new");
+    expect((await T("book_appointment", conv, { slot: "2026-12-09T18:00:00.000Z" })).body, "tomorrow 10:00 PST is fine").toMatchObject({ ok: true });
+  });
+});
+
 describe("schedule_callback, add_to_dnc, end_call", () => {
   it("callback: parses Pacific time, sets nextCallAt and status, outcome callback; rejects the past and far future", async () => {
     const lead = await mkLead(); const c = await mkCall(lead);
@@ -140,6 +164,26 @@ describe("schedule_callback, add_to_dnc, end_call", () => {
     expect((await T("schedule_callback", c.elevenConversationId!, { datetime: "2026-12-08T10:00:00" })).body).toMatchObject({ ok: false, error: "invalid_time" });
     expect((await T("schedule_callback", c.elevenConversationId!, { datetime: "2027-12-08T10:00:00" })).body).toMatchObject({ ok: false, error: "invalid_time" });
     expect(parseCallbackTime("2026-12-09T17:30:00-08:00")?.toISOString()).toBe("2026-12-10T01:30:00.000Z"); expect(parseCallbackTime("nonsense")).toBeNull();
+  });
+  it("callback without a zone is Pacific, also across the DST change (March 8 2026) and a repeated hour in November", () => {
+    expect(parseCallbackTime("2026-03-07T12:00:00")?.toISOString(), "PST before the change").toBe("2026-03-07T20:00:00.000Z");
+    expect(parseCallbackTime("2026-03-08T12:00:00")?.toISOString(), "PDT after the change").toBe("2026-03-08T19:00:00.000Z");
+    expect(parseCallbackTime("2026-11-01T12:00:00")?.toISOString(), "PST after the November change").toBe("2026-11-01T20:00:00.000Z");
+    expect(parseCallbackTime("2026-12-09 17:30")?.toISOString(), "space instead of T").toBe("2026-12-10T01:30:00.000Z");
+    expect(parseCallbackTime("2026-12-09T17:30:00Z")?.toISOString(), "an explicit zone is honoured").toBe("2026-12-09T17:30:00.000Z");
+  });
+  it("callback outside 9:00 to 20:00 Pacific or on a holiday is refused with a message Alex can act on; the edges work", async () => {
+    const lead = await mkLead(); const c = await mkCall(lead); const conv = c.elevenConversationId!;
+    for (const [dt, why] of [["2026-12-09T03:00:00", "3 AM"], ["2026-12-09T08:59:00", "before 9"], ["2026-12-09T20:00:00", "20:00 sharp"], ["2026-12-09T22:00:00", "10 PM"], ["2026-12-25T12:00:00", "Christmas"], ["2027-01-01T12:00:00", "New Year"]] as const) {
+      const r = await T("schedule_callback", conv, { datetime: dt }); expect(r.body, why).toMatchObject({ ok: false, error: "invalid_time" }); expect(String(r.body.message), why).toMatch(/9 AM to 8 PM Pacific|holiday/);
+    }
+    expect((await leadOf(lead.id)).status, "a refused callback changes nothing").toBe("new");
+    await setSetting("t", "windowStartHour", 10); await setSetting("t", "windowEndHour", 18);
+    expect(String((await T("schedule_callback", conv, { datetime: "2026-12-09T09:30:00" })).body.message), "the message follows the Settings window, not a fixed one").toMatch(/10 AM to 6 PM Pacific/);
+    expect((await T("schedule_callback", conv, { datetime: "2026-12-09T18:30:00" })).body).toMatchObject({ ok: false, error: "invalid_time" });
+    await setSetting("t", "windowStartHour", 9); await setSetting("t", "windowEndHour", 20);
+    expect((await T("schedule_callback", conv, { datetime: "2026-12-09T09:00:00" })).body, "9:00 is inside").toMatchObject({ ok: true });
+    expect((await T("schedule_callback", conv, { datetime: "2026-12-09T19:59:00" })).body, "19:59 is inside").toMatchObject({ ok: true });
   });
   it("add_to_dnc: DNC row (agent_request), lead suppressed and removed, outcome removed; idempotent", async () => {
     const lead = await mkLead(); const c = await mkCall(lead);

@@ -174,7 +174,7 @@ export function AvailabilityEditor({ initial, canEdit }: { initial: DraftRule[];
 
       {canEdit && (
         <div className="sticky bottom-0 z-10 -mx-5 -mb-5 flex flex-wrap items-center gap-2.5 border-t border-rc-border bg-rc-surface px-5 py-3">
-          <span role="status" className={`flex-1 text-[13px] ${msg ? (msg.ok ? "text-rc-success-text" : "text-rc-danger-text") : changes ? "font-medium text-rc-warning-text" : "text-rc-warning-text"}`}>
+          <span role={msg && !msg.ok ? "alert" : "status"} className={`flex-1 text-[13px] ${msg ? (msg.ok ? "text-rc-success-text" : "text-rc-danger-text") : changes ? "font-medium text-rc-warning-text" : "text-rc-warning-text"}`}>
             {msg && !changes ? msg.text : msg && !msg.ok ? msg.text : changes ? `${changes} ${changes === 1 ? "change" : "changes"} not saved` : "No unsaved changes"}
           </span>
           <button type="button" disabled={!changes || pending} onClick={() => { setRules(initial); setMsg(null); }} className={buttonClass("secondary", "md")}>Discard</button>

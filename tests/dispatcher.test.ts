@@ -10,7 +10,7 @@ import { reconcileStale, backfillCalls, activeLines } from "@/lib/calls";
 import { handleElevenLabs, handleTwilioSms, handleTwilioVoice } from "@/lib/webhooks";
 import { runTool } from "@/lib/agent-tools";
 import { getSettings, setSetting } from "@/lib/settings";
-import { mockEleven } from "@/lib/elevenlabs";
+import { ElevenHttpError, mockEleven } from "@/lib/elevenlabs";
 import { mockTwilio } from "@/lib/twilio";
 import { GET as dispatchRoute } from "@/app/api/cron/dispatch/route";
 import { GET as reconcileRoute } from "@/app/api/cron/reconcile/route";
@@ -161,10 +161,10 @@ describe("end to end with mock providers: import -> campaign -> dispatch -> webh
     expect(mockEleven.dials).toHaveLength(3); expect(new Set(mockEleven.dials.map((d) => d.idempotencyKey)).size).toBe(3);
   });
 
-  it("a dial failure ends the call as failed and frees the lead for the next attempt window", async () => {
+  it("a permanent dial refusal (HTTP 422) ends the call as failed, uses the attempt and frees the lead for the next attempt window", async () => {
     const lead = await mkLead(); const camp = await createCampaign(op, { name: "fail", variantMode: "A", start: true, cellOnly: false });
-    mockEleven.failNextDial = true; const r = await runDispatch(NOW); expect(r.dialed).toBe(0);
-    const [c] = await calls(); expect(c).toMatchObject({ status: "ended", outcome: "failed" }); expect(await leadById(lead.id)).toMatchObject({ status: "in_progress" });
+    mockEleven.failNextDial = new ElevenHttpError("POST", "/v1/convai/twilio/outbound-call", 422); const r = await runDispatch(NOW); expect(r.dialed).toBe(0);
+    const [c] = await calls(); expect(c).toMatchObject({ status: "ended", outcome: "failed" }); expect(await leadById(lead.id)).toMatchObject({ status: "in_progress", attempts: 1 });
     expect((await clState(camp.id, lead.id)).state).toBe("pending");
   });
 });
@@ -184,6 +184,13 @@ describe("kill switch blocks every dial path", () => {
     expect((await callNow(op, lead.id, "A", undefined, NOW)).ok).toBe(true);
     expect((await callMe(op, "Vin", "(818) 555-0177", "B", NOW)).ok).toBe(true);
     expect((await startSeed(op, "busy", "A", NOW)).ok).toBe(true);
+  });
+
+  it("Call me again in the same minute after the kill switch went ON is refused for the true reason, not reported as just placed", async () => {
+    expect((await callMe(op, "Vin", "(818) 555-0178", "B", NOW)).ok).toBe(true);
+    await setKillSwitch(op, true);
+    expect(await callMe(op, "Vin", "(818) 555-0178", "B", NOW)).toEqual({ ok: false, skipReason: "kill_switch" });
+    expect(await countRows("call")).toBe(1);
   });
 
   it("is checked at the moment of dialing, not when the campaign was started (turning it ON mid-run stops the next tick)", async () => {
@@ -276,7 +283,7 @@ describe("campaign management", () => {
     expect((await resumeCampaign(op, c.id)).changed).toBe(true);
     const dup = await duplicateCampaign(op, c.id); expect(dup).toMatchObject({ name: "m (copy)", status: "draft" });
     expect((await stopCampaign(op, c.id)).changed).toBe(true); expect((await stopCampaign(op, c.id)).changed).toBe(false);
-    expect((await campaignStats(c.id))!.skipped).toMatchObject({ campaign_stopped: 3 });
+    expect((await campaignStats(c.id))!.skipped).toMatchObject({ campaign_stopped: 1, suppressed: 1, landline_script_a: 1 });
     expect((await resumeCampaign(op, "00000000-0000-0000-0000-000000000000").catch((e) => e.message))).toMatch(/not found/);
     const audit = (await db.select().from(schema.auditLog)).map((a) => a.action); expect(audit).toEqual(expect.arrayContaining(["campaign.create", "campaign.pause", "campaign.resume", "campaign.stop"]));
   });

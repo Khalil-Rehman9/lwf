@@ -29,14 +29,14 @@ export function Sidebar({ groups, footer, username, role }: { groups: NavGroup[]
     <aside aria-label="Sidebar" data-collapsed={collapsed || undefined}
       className={`relative z-20 flex flex-none flex-col gap-2.5 px-3 py-3.5 transition-[width] duration-arrive ease-standard max-md:w-full md:sticky md:top-0 md:h-screen ${collapsed ? "md:w-rc-sidebar-collapsed" : "md:w-rc-sidebar"}`}>
       <div className="relative flex min-h-11 items-center gap-2">
-        <Link href="/" aria-label="Reconnect home" className={`rc-logo flex items-center px-1 ${collapsed ? "md:hidden" : ""}`}><Lockup /></Link>
+        <Link href="/" aria-label="Reconnect home" className={`rc-logo flex items-center px-1 max-md:min-h-11 ${collapsed ? "md:hidden" : ""}`}><Lockup /></Link>
         {collapsed && <Link href="/" aria-label="Reconnect home" className="rc-logo mx-auto hidden md:flex"><MarkTile size={40} animate /></Link>}
         <button type="button" onClick={toggle} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-pressed={collapsed} title="Collapse or expand"
           className="absolute -right-[25px] top-[9px] hidden h-[26px] w-[26px] items-center justify-center rounded-full bg-rc-surface text-rc-muted shadow-[0_0_0_1px_var(--rc-border),0_1px_2px_rgba(0,0,0,.05)] hover:text-rc-text md:flex">
           <PanelLeft size={14} strokeWidth={1.5} aria-hidden />
         </button>
         <button type="button" onClick={() => setMobileOpen((o) => !o)} aria-expanded={mobileOpen} aria-controls="rc-nav" aria-label="Menu"
-          className="ml-auto flex h-9 w-9 items-center justify-center rounded-rc-control border border-rc-border bg-rc-surface md:hidden">
+          className="ml-auto flex size-11 items-center justify-center rounded-rc-control border border-rc-border bg-rc-surface md:hidden">
           {mobileOpen ? <X {...ic} /> : <Menu {...ic} />}
         </button>
       </div>
@@ -86,20 +86,65 @@ function Item({ item, active, collapsed }: { item: NavGroup["items"][number]; ac
   return <Link href={item.href} title={item.label} aria-current={active ? "page" : undefined} className={cls}>{body}</Link>;
 }
 
-/** Placeholder search box until quick search has a backend: Enter opens Leads filtered by the text. ⌘K / Ctrl+K focuses it. */
+/** Quick search: results as you type (debounced, at most 8, numbers masked by the server). Arrow keys and Enter pick, Esc closes. Enter with no pick opens Leads filtered by the text. ⌘K / Ctrl+K focuses it. */
+type Hit = { kind: "page" | "lead" | "call"; id: string; title: string; sub: string; href: string };
+const KIND_LABEL = { page: "Page", lead: "Lead", call: "Call" } as const;
 function QuickSearch({ collapsed }: { collapsed: boolean }) {
-  const router = useRouter(); const ref = useRef<HTMLInputElement>(null);
+  const router = useRouter(); const ref = useRef<HTMLInputElement>(null); const box = useRef<HTMLDivElement>(null);
+  const [text, setText] = useState(""); const [open, setOpen] = useState(false); const [hits, setHits] = useState<Hit[]>([]); const [active, setActive] = useState(-1); const [state, setState] = useState<"idle" | "loading" | "error">("idle");
   useEffect(() => {
-    const on = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); ref.current?.focus(); } };
-    window.addEventListener("keydown", on); return () => window.removeEventListener("keydown", on);
+    const on = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); ref.current?.focus(); setOpen(true); } };
+    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    window.addEventListener("keydown", on); document.addEventListener("mousedown", away);
+    return () => { window.removeEventListener("keydown", on); document.removeEventListener("mousedown", away); };
   }, []);
+  useEffect(() => {
+    if (!open) return;
+    const ctl = new AbortController(); setState("loading");
+    const t = setTimeout(() => {
+      fetch(`/api/search?q=${encodeURIComponent(text.trim())}`, { signal: ctl.signal, cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+        .then((j: { hits: Hit[] }) => { setHits(j.hits); setActive(-1); setState("idle"); })
+        .catch((e: Error) => { if (e.name !== "AbortError") { setHits([]); setState("error"); } });
+    }, text.trim() ? 200 : 0);
+    return () => { clearTimeout(t); ctl.abort(); };
+  }, [text, open]);
+  const go = (href: string) => { setOpen(false); setText(""); ref.current?.blur(); router.push(href); };
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") { if (open) { e.preventDefault(); setOpen(false); } return; }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault(); setOpen(true);
+      if (hits.length) setActive((i) => (e.key === "ArrowDown" ? (i + 1) % hits.length : (i <= 0 ? hits.length : i) - 1));
+    }
+  };
   return (
-    <form role="search" onSubmit={(e) => { e.preventDefault(); const q = ref.current?.value.trim(); if (q) router.push(`/leads?q=${encodeURIComponent(q)}`); }}
-      className={`flex h-[38px] items-center gap-2.5 rounded-rc-control px-2.5 text-sm text-rc-muted hover:bg-[rgba(17,17,17,.045)] focus-within:ring-2 focus-within:ring-rc-ink ${collapsed ? "md:w-11 md:justify-center md:self-center md:px-0" : ""}`}>
-      <Search {...ic} />
-      <input ref={ref} type="search" placeholder="Quick search" aria-label="Quick search" className={`min-w-0 flex-1 border-0 bg-transparent text-rc-text outline-none placeholder:text-rc-text-2 ${collapsed ? "md:hidden" : ""}`} />
-      <kbd className={`rounded border border-rc-border px-[5px] font-mono text-[11px] text-rc-muted ${collapsed ? "md:hidden" : ""}`}>⌘K</kbd>
-    </form>
+    <div ref={box} className="relative" onBlur={(e) => { if (!box.current?.contains(e.relatedTarget as Node | null)) setOpen(false); }}>
+      <form role="search" onSubmit={(e) => { e.preventDefault(); const h = hits[active]; const q = text.trim(); if (h) go(h.href); else if (q) go(`/leads?q=${encodeURIComponent(q)}`); }}
+        className={`flex h-[38px] items-center gap-2.5 rounded-rc-control px-2.5 text-sm text-rc-muted hover:bg-[rgba(17,17,17,.045)] focus-within:ring-2 focus-within:ring-rc-ink ${collapsed ? "md:w-11 md:justify-center md:self-center md:px-0" : ""}`}>
+        <Search {...ic} />
+        <input ref={ref} type="text" value={text} onChange={(e) => { setText(e.target.value.slice(0, 60)); setOpen(true); }} onFocus={() => setOpen(true)} onKeyDown={onKey} autoComplete="off" spellCheck={false}
+          role="combobox" aria-expanded={open} aria-controls="rc-search-list" aria-autocomplete="list" aria-activedescendant={active >= 0 ? `rc-search-${active}` : undefined}
+          placeholder="Quick search" aria-label="Quick search" className={`min-w-0 flex-1 border-0 bg-transparent text-rc-text outline-none placeholder:text-rc-text-2 ${collapsed ? "md:hidden" : ""}`} />
+        <kbd className={`rounded border border-rc-border px-[5px] font-mono text-[11px] text-rc-muted ${collapsed ? "md:hidden" : ""}`}>⌘K</kbd>
+      </form>
+      {open && (
+        <div className="rc-popover absolute left-0 top-[42px] z-40 w-[320px] max-w-[calc(100vw-24px)] rounded-rc-card bg-rc-surface p-1.5 shadow-rc-pop">
+          <ul id="rc-search-list" role="listbox" aria-label="Search results" className="m-0 flex list-none flex-col gap-0.5 p-0">
+            {hits.map((h, i) => (
+              <li key={`${h.kind}-${h.id}`} id={`rc-search-${i}`} role="option" aria-selected={i === active} onMouseEnter={() => setActive(i)}
+                onMouseDown={(e) => { e.preventDefault(); go(h.href); }}
+                className={`flex cursor-pointer items-center gap-2.5 rounded-rc-control px-2 py-1.5 ${i === active ? "bg-rc-canvas" : ""}`}>
+                <span className="w-9 flex-none font-mono text-[10px] uppercase tracking-wide text-rc-muted">{KIND_LABEL[h.kind]}</span>
+                <span className="flex min-w-0 flex-1 flex-col leading-tight"><span className="truncate text-[13px] font-medium text-rc-text">{h.title}</span><span className="truncate text-xs text-rc-muted">{h.sub}</span></span>
+              </li>
+            ))}
+          </ul>
+          <p role="status" className={`px-2 py-1.5 text-xs text-rc-muted ${hits.length ? "sr-only" : ""}`}>
+            {state === "error" ? "Search is unavailable. Try again." : state === "loading" && !hits.length ? "Searching…" : hits.length ? `${hits.length} results` : "No matches. Press Enter to search Leads."}
+          </p>
+        </div>
+      )}
+    </div>
   );
 }
 

@@ -11,6 +11,7 @@ import { fmtPT } from "@/lib/time";
 import { Chip, DataTable, EmptyRow, Pill, Td, Th, Tr, buttonClass } from "@/components/rc";
 import { Avatar, ErrorNote, PageTitle, Ring } from "@/components/admin/bits";
 import { LiveRefresh } from "@/components/admin/live-refresh";
+import { runChecksAction } from "@/app/actions/settings";
 
 export const dynamic = "force-dynamic";
 type SP = Record<string, string | string[] | undefined>;
@@ -47,7 +48,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
 
   return (
     <div className="flex flex-col gap-4">
-      <PageTitle title="Health" sub="Webhooks, cron jobs and errors · refreshes every 30 seconds"><LiveRefresh at={h.generatedAt} /></PageTitle>
+      <PageTitle title="Health" sub="Webhooks, cron jobs and errors · refreshes every 30 seconds"><LiveRefresh at={h.generatedAt} onRun={runChecksAction} /></PageTitle>
 
       {/* Hero */}
       <section aria-label="Status" className="grid overflow-hidden rounded-rc-card border border-rc-border bg-rc-surface min-[1000px]:grid-cols-[minmax(280px,1fr)_2fr]">
@@ -59,8 +60,8 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
             </span>
           </span>
           <div>
-            <h2 className="m-0 text-2xl font-semibold">{h.ok ? "All clear" : `${h.alerts.length} alert${h.alerts.length > 1 ? "s" : ""}`}</h2>
-            {h.ok ? <p className="mb-0 mt-1 text-sm text-rc-text-2">Nothing needs attention. {errTotal} error{errTotal === 1 ? "" : "s"} in the last 24 hours.</p>
+            <h2 className="m-0 text-2xl font-semibold">{h.ok ? (errTotal ? "No active alerts" : "All clear") : `${h.alerts.length} alert${h.alerts.length > 1 ? "s" : ""}`}</h2>
+            {h.ok ? <p className="mb-0 mt-1 text-sm text-rc-text-2">Nothing needs attention right now. {errTotal} error{errTotal === 1 ? "" : "s"} in the last 24 hours.</p>
               : <ul className="mb-0 mt-1 list-none p-0 text-sm text-rc-danger-strong">{h.alerts.map((a) => <li key={a.code + a.message}>{a.message}</li>)}</ul>}
           </div>
         </div>
@@ -71,6 +72,8 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
           <Tile label="Active calls" value={<span className="rc-num">{h.calls.active}</span>} sub={h.calls.active ? "Live right now" : "No call in progress"}>
             {h.calls.active > 0 && <span aria-hidden="true" className="inline-flex h-4 items-end gap-[2px]">{[0, 1, 2, 3].map((i) => <i key={i} className="block h-full w-[3px] origin-bottom animate-[rc-wave_1s_ease-in-out_infinite] rounded-full bg-rc-success" style={{ animationDelay: `${i * 120}ms` }} />)}</span>}
           </Tile>
+          <Tile label="ElevenLabs credits" value={<span className={`rc-num ${h.credits.state === "critical" ? "text-rc-danger-text" : h.credits.state === "warn" ? "text-rc-warning-text" : ""}`}>{h.credits.state === "critical" && h.credits.limit == null ? "Used up" : h.credits.limit == null ? "Unknown" : `${h.credits.used!.toLocaleString("en-US")} of ${h.credits.limit.toLocaleString("en-US")} used`}</span>}
+            sub={h.credits.state === "critical" ? "Calls will fail until you top up" : h.credits.limit == null ? "The API key cannot read the plan" : h.credits.resetPT ? `${h.credits.state === "warn" ? "Running low · " : ""}resets ${h.credits.resetPT} PT` : h.credits.state === "warn" ? "Running low" : "OK"} />
           <Tile label="Stale calls" value={<span className={`rc-num ${h.calls.stale ? "text-rc-warning-text" : ""}`}>{h.calls.stale}</span>} sub={st ? `queued >${st.staleQueuedMin} min · live >${st.staleInProgressMin} min` : "—"} />
           <Tile label="Errors · 24h" value={<span className={`rc-num ${errTotal ? "text-rc-danger-text" : ""}`}>{errTotal}</span>} sub={`${h.errors24h.callsFailed} failed · ${h.errors24h.callsTimedOut} timed out · ${h.errors24h.smsFailed} SMS · ${h.errors24h.cronFailed} cron`} />
         </div>

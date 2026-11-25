@@ -26,7 +26,7 @@ export function BookingActions({ id, status, callId, recording, openSlots, canEd
         {confirmable
           ? <ActButton action={bookingOpAction} fields={{ id, op: "confirm" }} variant="primary" size="md" className={`${big} w-full`} disabled={!canEdit} title={reason}>Confirm</ActButton>
           : <span aria-disabled="true" className={buttonClass("primary", "md", `${big} w-full`)}>{status === "confirmed" ? "Confirmed" : "Closed"}</span>}
-        <button type="button" disabled={!active || !canEdit} title={reason} aria-expanded={moving} onClick={() => setMoving((v) => !v)} className={buttonClass("secondary", "md", big)}>Move</button>
+        {active && <button type="button" disabled={!canEdit} title={reason} aria-expanded={moving} onClick={() => setMoving((v) => !v)} className={buttonClass("secondary", "md", big)}>Move</button>}
         {third}
       </div>
       {moving && (

@@ -188,7 +188,7 @@ export default async function SettingsPage() {
           </div>
           <div className="flex items-center gap-3">
             <Ring value={minutesShare} size={44} stroke={5} color={minutesShare >= 0.9 ? "var(--rc-danger)" : "var(--rc-ink)"} label={`${x.minutesUsed} of ${st.minutesCapMonth} minutes used this month`} />
-            <div><div className="rc-label">Minutes · {fmtPT(now, "MMM")}</div><div className="rc-num"><span className="text-xl">{x.minutesUsed.toLocaleString("en-US")}</span> <span className="text-xs text-rc-muted">of {st.minutesCapMonth.toLocaleString("en-US")}</span></div><div className="text-xs text-rc-muted">resets {nextMonth}</div></div>
+            <div><div className="rc-label">Minutes · this month ({fmtPT(now, "MMM")})</div><div className="rc-num"><span className="text-xl">{x.minutesUsed.toLocaleString("en-US")}</span> <span className="text-xs text-rc-muted">of {st.minutesCapMonth.toLocaleString("en-US")}</span></div><div className="text-xs text-rc-muted">resets {nextMonth}</div></div>
           </div>
         </div>
         {(() => {
@@ -215,7 +215,7 @@ export default async function SettingsPage() {
 
       {/* ---------- Agent ---------- */}
       <Card id="set-agent">
-        <H2 sub="Versions sync from ElevenLabs · booked rate over the last 30 days">Agent</H2>
+        <H2 sub="Versions sync from ElevenLabs · booked rate is finished calls in the last 30 days, seeded demo calls left out">Agent</H2>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {x.bookedRate.map((b) => (
             <div key={b.variant} className="flex items-start gap-3 rounded-[10px] border border-rc-border-soft p-3">
@@ -224,7 +224,7 @@ export default async function SettingsPage() {
                 <div className="text-sm font-semibold">{b.variant === "A" ? "Text first" : "Book first"}</div>
                 <div className="text-xs text-rc-muted">{b.variant === "A" ? "Asks to text a 2-line summary, then offers Tal’s times" : "Offers two times with Tal straight away"}</div>
                 <div className="mt-2 flex items-center gap-2"><Meter value={(b.rate ?? 0) / 100} color="var(--rc-ink)" className="flex-1" label={`Script ${b.variant} booked rate`} /><span className="rc-num text-xs">{b.rate == null ? "—" : `${b.rate}%`} booked</span></div>
-                <div className="rc-num mt-0.5 text-[11px] text-rc-muted">{b.booked} of {b.calls} calls</div>
+                <div className="rc-num mt-0.5 text-[11px] text-rc-muted">{b.booked} of {b.calls} calls · last 30 days</div>
               </div>
             </div>
           ))}
@@ -276,7 +276,7 @@ export default async function SettingsPage() {
                 <span className="flex items-center gap-1.5 text-xs text-rc-muted">
                   {last ? <><OutcomeBadge outcome={last.outcome} status={last.status} short /><span className="rc-num">{dayLabelPT(last.at, now)}</span></> : <Pill>Not run yet</Pill>}
                 </span>
-                <ActForm action={seedAction} fields={{ persona: p.key }} submit="Run" variant="secondary" className="flex items-center gap-2">
+                <ActForm action={seedAction} fields={{ persona: p.key }} submit="Run" variant="secondary" className="flex items-center gap-2" disabledReason={can(s.role, "call_now") ? undefined : "Your role cannot run script tests"}>
                   <span role="radiogroup" aria-label={`Script for ${p.name}`} className="inline-flex rounded-rc-control border border-rc-border bg-rc-canvas p-[3px]">
                     {(["A", "B"] as const).map((vv) => (
                       <label key={vv} className="cursor-pointer">

@@ -2,9 +2,9 @@
 import { eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { getSettings } from "@/lib/settings";
-import { addDncManual, callNow, showNumber, updateLeadFlags } from "@/lib/actions-core";
+import { addDncManual, callNow, guard, showNumber, updateLeadFlags } from "@/lib/actions-core";
 import { InputError } from "@/lib/dispatcher";
-import { dialFailText } from "@/components/format";
+import { callPlacedText, dialFailText } from "@/components/format";
 import { run, str, bool, variantOf, type ActionResult } from "./_util";
 
 export async function flagAction(fd: FormData): Promise<ActionResult> {
@@ -21,11 +21,12 @@ export async function notesAction(fd: FormData): Promise<ActionResult> {
 /** The phone is read on the server only; it never goes through the browser. */
 export async function dncLeadAction(fd: FormData): Promise<ActionResult> {
   return run(async (s) => {
+    guard(s, "dnc_add"); // before the lookup, so a missing id does not tell a forbidden caller anything
     const id = str(fd, "leadId");
     const [l] = await db.select({ p: schema.lead.phoneE164 }).from(schema.lead).where(eq(schema.lead.id, id));
     if (!l) throw new InputError("lead not found");
-    await addDncManual(s, l.p, id);
-    return { message: "Added to Do not call." };
+    const r = await addDncManual(s, l.p, id);
+    return { message: r.created ? "Added to Do not call." : "Already on the Do not call list." };
   });
 }
 export async function callNowAction(fd: FormData): Promise<ActionResult<{ callId?: string }>> {
@@ -35,7 +36,7 @@ export async function callNowAction(fd: FormData): Promise<ActionResult<{ callId
     if (idx !== "" && idx !== "auto") { testNumber = (await getSettings()).testNumbers[Number(idx)]; if (!testNumber) throw new InputError("test number not found"); }
     const r = await callNow(s, str(fd, "leadId"), variantOf(fd), testNumber);
     if (!r.ok) throw new InputError(dialFailText(r.skipReason));
-    return { message: "Call placed.", data: { callId: r.callId } };
+    return { message: callPlacedText(r.existing), data: { callId: r.callId } };
   });
 }
 export async function showNumberAction(fd: FormData): Promise<ActionResult<{ phone: string; alt: string[] }>> {

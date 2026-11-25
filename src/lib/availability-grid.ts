@@ -92,8 +92,11 @@ export function sortRules<T extends Pick<DraftRule, "weekday" | "date" | "start"
 export function validateRule(r: RuleInput): string | null {
   if ((r.weekday == null) === (r.date == null)) return "Pick a weekday or a date";
   if (r.weekday != null && !(Number.isInteger(r.weekday) && r.weekday >= 0 && r.weekday <= 6)) return "Invalid weekday";
-  if (r.date != null && !/^\d{4}-\d{2}-\d{2}$/.test(r.date)) return "Invalid date";
-  if (!/^\d{2}:\d{2}$/.test(r.start) || !/^\d{2}:\d{2}$/.test(r.end) || toMin(r.start) >= toMin(r.end) || toMin(r.end) > 24 * 60) return "From must be before To";
+  if (r.date != null && !(/^\d{4}-\d{2}-\d{2}$/.test(r.date) && !Number.isNaN(Date.parse(`${r.date}T00:00:00Z`)) && new Date(`${r.date}T00:00:00Z`).toISOString().slice(0, 10) === r.date)) return "Invalid date";
+  const clock = (t: string, max: number) => /^\d{2}:\d{2}$/.test(t) && Number(t.slice(3)) <= 59 && toMin(t) <= max;
+  if (!clock(r.start, 23 * 60 + 59)) return "Start time must be 00:00 to 23:59";
+  if (!clock(r.end, 24 * 60)) return "End time must be 00:00 to 24:00";
+  if (toMin(r.start) >= toMin(r.end)) return "From must be before To";
   if (r.type !== "open" && r.type !== "blocked") return "Invalid type";
   if (r.note != null && r.note.length > 100) return "Note is too long";
   return null;

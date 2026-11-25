@@ -24,10 +24,10 @@ export function toolSpecs(variant: "A" | "B", secret: string): ToolSpec[] {
     name, description, url: publicUrl(`/api/agent-tools/${name}`), secretHeader: "x-agent-tool-secret", secret, properties, required,
   });
   return [
-    t("capture_mobile_number", "Save the homeowner's mobile number. Returns the last four digits to read back.", { number: str("10 digit US mobile number as spoken") }, ["number"]),
-    ...(variant === "A" ? [t("send_sms_summary", "Send the short summary text to the captured mobile number. Only after the homeowner agreed to a text.")] : []),
+    t("capture_mobile_number", "Save the homeowner's mobile number. Returns the last four digits to read back.", { number: str("Exactly the 10 digits of a US mobile number as the homeowner said them. Never call with fewer or more digits; ask again instead.") }, ["number"]),
+    ...(variant === "A" ? [t("send_sms_summary", "Send the short summary text to the captured mobile number. Only after the homeowner agreed to a text. Answers textSent true only when the text really went out; otherwise do not say it was sent.")] : []),
     t("book_appointment", "Book the 10 minute call with the loan officer. Pass the slot_id of the option the homeowner chose.", { slot: str("slot_id exactly as given in the open slots") }, ["slot"]),
-    t("schedule_callback", "Schedule a callback when the homeowner is busy.", { datetime: str("Local Pacific date and time, ISO 8601 like 2026-12-03T17:30:00"), note: str("Short note") }, ["datetime"]),
+    t("schedule_callback", "Schedule a callback when the homeowner is busy or asks to be reached later. The server checks the calling hours and holidays; if it refuses a time, offer another as its message says.", { datetime: str("Pacific local date and time with no offset, like 2026-12-03T17:30:00; the server reads it as Pacific"), note: str("Short note") }, ["datetime"]),
     t("add_to_dnc", "Add the homeowner to the do not call list when they ask to be removed."),
     t("log_call_end", "Record why the call is ending. Call it right before end_call.", { reason: str("Short reason") }),
   ];

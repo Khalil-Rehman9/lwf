@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql as dsql } from "drizzle-orm";
 import { db, schema, isUniqueViolation, type Exec, type Tx } from "@/db";
-import { ACTIVE_BOOKING, BOOKING_MIN, isSlotOpen, offeredSlots } from "./availability";
+import { ACTIVE_BOOKING, BOOKING_HORIZON_DAYS, BOOKING_MIN, MIN_LEAD_HOURS, isSlotOpen, offeredSlots } from "./availability";
 import { confirmationText } from "./time";
 import { can, ForbiddenError } from "./rbac";
 import type { Session } from "./auth";
@@ -27,7 +27,9 @@ export async function createBooking(
         const [ex] = await tx.select().from(schema.booking).where(and(eq(schema.booking.callId, input.callId), inArray(schema.booking.status, [...ACTIVE_BOOKING])));
         if (ex) return { ok: true, booking: ex, confirmationText: confirmationText(ex.startAt), existing: true };
       }
-      if (input.requireOpenSlot !== false && !(await isSlotOpen(input.startAt, now, tx))) {
+      // The agent only books what it may offer; staff booking by hand can book any open slot.
+      const t = input.startAt.getTime(); const outsideAgentRange = input.createdBy === "agent" && (t < now.getTime() + MIN_LEAD_HOURS * 3600_000 || t > now.getTime() + BOOKING_HORIZON_DAYS * 86400_000);
+      if (outsideAgentRange || (input.requireOpenSlot !== false && !(await isSlotOpen(input.startAt, now, tx)))) {
         const taken = await tx.select({ id: schema.booking.id }).from(schema.booking).where(and(eq(schema.booking.startAt, input.startAt), inArray(schema.booking.status, [...ACTIVE_BOOKING])));
         return { ok: false, error: taken.length ? "slot_taken" : "slot_not_open", nextSlots: await offeredSlots(2, now, tx) };
       }

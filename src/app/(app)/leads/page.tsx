@@ -50,7 +50,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-[240px] flex-1">
           <h1 className="m-0 text-[28px] font-semibold leading-tight tracking-[-0.01em]">Leads</h1>
-          {data && <p className="mb-0 mt-1 text-sm text-rc-muted"><span className="rc-num">{data.counts.all.toLocaleString("en-US")}</span> homeowners{filtered ? " match" : " on file"} · <span className="text-rc-success-text"><span className="rc-num">{data.counts.callable.toLocaleString("en-US")}</span> callable</span> · <span className="rc-num">{data.counts.blocked.toLocaleString("en-US")}</span> blocked · numbers are masked, each reveal is logged</p>}
+          {data && <p className="mb-0 mt-1 text-sm text-rc-muted"><span className="rc-num">{data.counts.all.toLocaleString("en-US")}</span> {data.counts.all === 1 ? "homeowner" : "homeowners"}{filtered ? (data.counts.all === 1 ? " matches" : " match") : " on file"} · <span className="text-rc-success-text"><span className="rc-num">{data.counts.callable.toLocaleString("en-US")}</span> callable</span> · <span className="rc-num">{data.counts.blocked.toLocaleString("en-US")}</span> blocked · numbers are masked, each reveal is logged</p>}
         </div>
         {manage && <ButtonLink href={openPanelHref(PATH, sp, "upload")} variant="primary" scroll={false} icon={<Upload aria-hidden="true" />}>Upload leads</ButtonLink>}
       </div>
@@ -58,7 +58,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
       <nav aria-label="Leads tabs" className="flex gap-1 border-b border-rc-border">
         {(["all", "callable", "blocked"] as const).map((t) => (
           <Link key={t} href={withParam(PATH, sp, "tab", t === "all" ? null : t)} scroll={false} aria-current={tab === t ? "page" : undefined}
-            className={`-mb-px inline-flex h-10 items-center gap-1.5 border-b-2 px-2.5 text-sm no-underline hover:no-underline ${tab === t ? "border-rc-ink font-semibold text-rc-text" : "border-transparent text-rc-text-2 hover:text-rc-text"}`}>
+            className={`-mb-px inline-flex h-10 items-center gap-1.5 border-b-2 px-2.5 max-md:h-11 max-md:min-w-11 max-md:justify-center text-sm no-underline hover:no-underline ${tab === t ? "border-rc-ink font-semibold text-rc-text" : "border-transparent text-rc-text-2 hover:text-rc-text"}`}>
             {t === "all" ? "All" : t === "callable" ? "Callable" : "Blocked"}{data && <span className="rc-num text-xs font-normal text-rc-muted">{data.counts[t].toLocaleString("en-US")}</span>}
           </Link>
         ))}
@@ -79,7 +79,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
         <FilterSelect name="suppressed" label="Suppressed" value={raw.suppressed ?? ""} options={TRI} />
         <FilterSelect name="dnc" label="DNC" value={raw.dnc ?? ""} options={TRI} />
         <button type="submit" className={buttonClass("secondary", "md", "sr-only focus:not-sr-only")}>Apply filters</button>
-        {filtered && <Link href={tab === "all" ? PATH : `${PATH}?tab=${tab}`} className="text-[13px] text-rc-text-2 underline-offset-2 hover:underline">Clear filters</Link>}
+        {filtered && <Link href={tab === "all" ? PATH : `${PATH}?tab=${tab}`} className="text-[13px] text-rc-text-2 underline-offset-2 hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center">Clear filters</Link>}
       </form>
 
       {!data ? (
@@ -99,22 +99,22 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                 return (
                   <Tr key={r.id} href={href} selected={panel === "lead" && id === r.id}>
                     {selectable && <Td className="w-8 !pr-0"><RowCheck id={r.id} name={r.ownerNames} /></Td>}
-                    <Td className="min-w-[190px] max-w-[230px]">
+                    <Td className="min-w-[140px] max-w-[160px]">
                       <RowLink href={href}><span className="block truncate font-medium">{r.ownerNames}</span></RowLink>
                       <span className="block truncate text-xs text-rc-muted" title={meta}>{meta}</span>
                     </Td>
                     <Td className="whitespace-nowrap"><RevealNumber leadId={r.id} masked={r.phone} allowed={show} /><span className="block text-xs text-rc-muted">{PHONE_TYPE[r.phoneType]}</span></Td>
-                    <Td align="right" className="min-w-[140px]">
+                    <Td align="right" className="min-w-[120px] max-w-[150px]">
                       <span className="rc-num block text-[13px] font-medium">{moneyShort(r.avm)}</span>
                       <span className="rc-num block text-[11px] leading-tight text-rc-muted">{r.equity != null ? `${moneyShort(r.equity)} equity` : "no equity data"} · {pctNum(r.ltv)} LTV{r.firstRate != null ? ` · ${pctNum(r.firstRate, 3)}` : ""}</span>
                       <LtvBar ltv={r.ltv} className="ml-auto mt-1 w-[84px]" />
                       {r.warnings.length > 0 && <span className="mt-1 block"><WarningTag warnings={r.warnings} /></span>}
                     </Td>
                     <Td className="whitespace-nowrap"><StatusPill status={r.status} /><span className="rc-num mt-1 block text-[11px] text-rc-muted">try {Math.min(r.attempts, r.maxAttempts)}/{r.maxAttempts} · {r.lastCalledAt ? lastDay(r.lastCalledAt, now) : "—"}</span></Td>
-                    <Td className="min-w-[236px]">
+                    <Td className="min-w-[200px]">
                       <span className="flex flex-col items-start gap-1.5">
                         <EligibilityBadge kind={r.eligibility.kind} title={r.eligibility.title} />
-                        <span className="grid grid-cols-[auto_auto] gap-x-4 gap-y-1">
+                        <span className="grid grid-cols-[auto_auto] gap-x-3 gap-y-1.5 max-md:gap-y-2">
                           <FlagSwitch leadId={r.id} flag="suppressed" on={r.suppressed} canEdit={manage} />
                           <FlagSwitch leadId={r.id} flag="consent" on={r.consent} canEdit={manage} />
                           <FlagSwitch leadId={r.id} flag="approved" on={r.approved} canEdit={manage} />
@@ -122,7 +122,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                         </span>
                       </span>
                     </Td>
-                    <Td align="right"><CallMenu leadId={r.id} mode={mode} testNumbers={testNumbers} disabledReason={dialReason} /></Td>
+                    <Td align="right" className="sticky right-0 bg-rc-surface group-hover:bg-rc-row-hover"><CallMenu leadId={r.id} mode={mode} testNumbers={testNumbers} disabledReason={dialReason} /></Td>
                   </Tr>
                 );
               })}

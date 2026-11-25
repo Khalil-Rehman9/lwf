@@ -4,6 +4,7 @@ import { db, schema } from "@/db";
 import type { Session } from "./auth";
 import { guard } from "./actions-core";
 import { generateSlots } from "./availability";
+import { holidayRows } from "./holidays";
 import { maskPhone } from "./mask";
 import { maskPhonesInText } from "./util";
 import { ptParts, ptToUtc, fmtPT } from "./time";
@@ -67,7 +68,7 @@ export async function calendarWeek(s: Session, first: string, days: number, now 
     generateSlots({ from: ptToUtc(first, "00:00"), days }),
     bookingsBetween(s, first, days),
     db.select().from(schema.availability),
-    db.select().from(schema.holiday).where(and(gte(schema.holiday.date, first), lt(schema.holiday.date, addDays(last, 1)))),
+    holidayRows(first, last),
   ]);
   const holiday = new Map(hols.map((h) => [h.date, h.name]));
   const today = ptParts(now).date;
@@ -136,7 +137,7 @@ export async function calendarMenu(s: Session, now = new Date()) {
   const today = ptParts(now).date;
   const [rows, hols, blocks] = await Promise.all([
     bookingsBetween(s, today, 21),
-    db.select().from(schema.holiday).where(and(gte(schema.holiday.date, today), lt(schema.holiday.date, addDays(today, 30)))).orderBy(asc(schema.holiday.date)),
+    holidayRows(today, addDays(today, 29)),
     db.select().from(schema.availability).where(and(eq(schema.availability.type, "blocked"), gte(schema.availability.date, today), lt(schema.availability.date, addDays(today, 30)))).orderBy(asc(schema.availability.date), asc(schema.availability.start)),
   ]);
   const active = rows.filter((b) => isActive(b.status) && new Date(b.startAt) > now);
@@ -147,7 +148,7 @@ export async function calendarMenu(s: Session, now = new Date()) {
     g.items.push({ id: b.id, name: b.name, sub: [clockPT(b.startAt), b.city, statusWord(b.status)].filter(Boolean).join(" · "), status: b.status });
   }
   const off: DayOff[] = [
-    ...hols.map((h) => ({ key: `h-${h.id}`, name: h.name, sub: `${dayShort(h.date)} · no slots`, date: h.date })),
+    ...hols.map((h) => ({ key: `h-${h.date}`, name: h.name, sub: `${dayShort(h.date)} · no slots`, date: h.date })),
     ...blocks.map((r) => ({ key: `r-${r.id}`, name: r.note || "Blocked", sub: `${dayShort(r.date!)} · ${r.start}–${r.end}`, date: r.date! })),
   ].sort((a, b) => a.date.localeCompare(b.date));
   return { days, off, upcoming: active.length, toConfirm: active.filter((b) => toConfirm(b.status)).length, confirmed: active.filter((b) => b.status === "confirmed").length };

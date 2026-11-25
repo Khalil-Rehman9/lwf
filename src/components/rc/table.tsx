@@ -28,7 +28,7 @@ export function Td({ children, mono, align = "left", className = "", ...rest }: 
  */
 export function Tr({ children, selected, href, className = "" }: { children: ReactNode; selected?: boolean; href?: string; className?: string }) {
   return (
-    <tr aria-selected={selected || undefined} className={`group transition-colors duration-hover hover:bg-rc-row-hover ${href ? "relative cursor-pointer" : ""} ${selected ? "bg-rc-canvas shadow-[inset_3px_0_0_var(--rc-ink)] hover:bg-rc-canvas" : ""} ${className}`}>
+    <tr aria-selected={selected || undefined} className={`group transition-colors duration-hover hover:bg-rc-row-hover relative has-[details[open]]:z-30 focus-within:z-30 ${href ? "cursor-pointer" : ""} ${selected ? "bg-rc-canvas shadow-[inset_3px_0_0_var(--rc-ink)] hover:bg-rc-canvas" : ""} ${className}`}>
       {children}
     </tr>
   );

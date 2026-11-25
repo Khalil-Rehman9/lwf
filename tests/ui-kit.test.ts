@@ -116,7 +116,7 @@ describe("read models", () => {
     expect(s.days).toHaveLength(7);
     expect(s.days.at(-1)).toMatchObject({ label: "Today", calls: 3, booked: 1 });
     expect(s.days.at(-2)).toMatchObject({ label: "Yesterday", calls: 1, booked: 1 });
-    expect(s.variants).toEqual([{ variant: "A", calls: 3, booked: 1, rate: 33 }, { variant: "B", calls: 2, booked: 1, rate: 50 }]);
+    expect(s.variants, "booked rate counts finished calls only, so the in-progress call is not in the denominator").toEqual([{ variant: "A", calls: 2, booked: 1, rate: 50 }, { variant: "B", calls: 2, booked: 1, rate: 50 }]);
     expect(s.qa).toEqual({ checked: 3, failed: 1, passed: 2 });
     const onlyB = await callsSummary(sess("viewer"), { variant: "B" }, NOW);
     expect(onlyB.total).toBe(2);

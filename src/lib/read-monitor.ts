@@ -53,11 +53,22 @@ export async function healthExtras(s: Session, now = new Date()) {
 }
 
 // ---------- audit log ----------
-export const AUDIT_CATEGORIES = { settings: { label: "Settings", prefix: "setting." }, campaigns: { label: "Campaigns", prefix: "campaign." }, dnc: { label: "Do not call", prefix: "dnc." }, users: { label: "Users", prefix: "user." }, agent: { label: "Agent", prefix: "agent" } } as const;
+export const AUDIT_CATEGORIES = { settings: { label: "Settings", prefix: "setting." }, leads: { label: "Leads", prefix: "lead" }, campaigns: { label: "Campaigns", prefix: "campaign." }, dnc: { label: "Do not call", prefix: "dnc." }, users: { label: "Users", prefix: "user." }, agent: { label: "Agent", prefix: "agent" } } as const;
 export type AuditCategory = keyof typeof AUDIT_CATEGORIES;
 export const isAuditCategory = (v: unknown): v is AuditCategory => typeof v === "string" && v in AUDIT_CATEGORIES;
 const SYSTEM_ACTORS = ["agent", "system", "test", "cron"];
 export const isSystemActor = (a: string) => SYSTEM_ACTORS.includes(a) || a.includes(":") || a.includes("-script");
+
+const FLAG_LABEL: Record<string, string> = { suppressed: "Suppressed", consent: "Consent", approved: "Approved" };
+const onOff = (v: unknown) => (v === true ? "on" : v === false ? "off" : String(v));
+/** Plain-words note for rows that carry a before and after: lead flags show each changed flag, a revealed number says only that it was revealed (the number itself is never stored). */
+function auditNote(action: string, before: unknown, after: unknown): string | null {
+  if (action === "lead.show_number" || action === "booking.show_number") return "Full number revealed";
+  if (action !== "lead.flags") return null;
+  const b = (before ?? {}) as Record<string, unknown>; const a = (after ?? {}) as Record<string, unknown>;
+  const changed = Object.keys(FLAG_LABEL).filter((k) => k in a && b[k] !== a[k]).map((k) => `${FLAG_LABEL[k]} ${onOff(b[k])} → ${onOff(a[k])}`);
+  return changed.length ? changed.join(", ") : null;
+}
 
 /** Latest audit rows, optionally one category. Admin only; values masked. A DNC removal shows its reason. */
 export async function auditView(s: Session, f: { category?: string; limit?: number } = {}) {
@@ -66,7 +77,7 @@ export async function auditView(s: Session, f: { category?: string; limit?: numb
   const rows = await db.select().from(schema.auditLog).where(c ? like(schema.auditLog.action, `${c.prefix}%`) : undefined).orderBy(desc(schema.auditLog.at)).limit(Math.min(f.limit ?? 50, 1000));
   return rows.map((r) => {
     const after = maskDeep(r.after) as Record<string, unknown> | null;
-    const note = r.action === "dnc.remove" && typeof after?.removalReason === "string" ? `Reason: ${after.removalReason}` : null;
+    const note = r.action === "dnc.remove" && typeof after?.removalReason === "string" ? `Reason: ${after.removalReason}` : auditNote(r.action, r.before, r.after);
     return { id: r.id, at: r.at.toISOString(), actor: r.actor, system: isSystemActor(r.actor), action: r.action, entity: maskPhonesInText(r.entity), note };
   });
 }

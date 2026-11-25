@@ -13,13 +13,15 @@ import { sendSms, renderSummarySms } from "./sms";
 import { getSettings } from "./settings";
 import { confirmationText, PT } from "./time";
 import { offeredSlotsText } from "@/agents/variables";
+import { callbackTimeProblem } from "./floor-ops";
+import { clock12 } from "./availability-grid";
 
 export const TOOL_NAMES = ["capture_mobile_number", "send_sms_summary", "book_appointment", "schedule_callback", "add_to_dnc", "log_call_end", "end_call"] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 export type ToolReply = { status: number; body: Record<string, unknown> };
 
 const schemas = {
-  capture_mobile_number: z.object({ number: z.string().min(7).max(32) }),
+  capture_mobile_number: z.object({ number: z.string().min(1).max(32) }),
   send_sms_summary: z.object({}).passthrough(),
   book_appointment: z.object({ slot: z.string().min(10).max(40) }),
   schedule_callback: z.object({ datetime: z.string().min(8).max(40), note: z.string().max(500).optional().default("") }),
@@ -84,7 +86,7 @@ export async function runTool(name: string, body: Record<string, unknown>, now =
 const handlers: { [K in ToolName]: (ctx: Ctx, args: z.infer<(typeof schemas)[K]>) => Promise<Record<string, unknown> & { ok: boolean }> } = {
   async capture_mobile_number({ call, lead }, { number }) {
     const e164 = normalizeUsTen(number);
-    if (!e164) return { ok: false, error: "invalid_number", message: "That does not look like a 10 digit US number. Please ask the homeowner to repeat it." };
+    if (!e164) return { ok: false, error: "invalid_number", message: "That is not a 10 digit US number, so it was not saved. Do not guess or change digits: ask the homeowner to say the whole number again. Only US numbers can be used." };
     if (await isDnc([e164])) return { ok: false, error: "do_not_contact", message: "We cannot text that number." };
     await db.update(schema.lead).set({ mobileCaptured: e164 }).where(eq(schema.lead.id, lead.id));
     await db.update(schema.lead).set({ phoneType: "cell" }).where(and(eq(schema.lead.id, lead.id), eq(schema.lead.phoneE164, e164)));
@@ -98,14 +100,14 @@ const handlers: { [K in ToolName]: (ctx: Ctx, args: z.infer<(typeof schemas)[K]>
     if (!fresh.mobileCaptured) return { ok: false, error: "no_mobile", message: "I need the mobile number first." };
     const s = await getSettings();
     // The template carries both links; never send (or log as sent) a text with a hole in it.
-    if (!s.infoLink?.trim() || !s.bookingLink?.trim()) return { ok: false, error: "links_not_configured", message: "I am not able to send the text right now. Tell the homeowner the team will follow up, and carry on with the call." };
+    if (!s.infoLink?.trim() || !s.bookingLink?.trim()) return { ok: false, error: "links_not_configured", message: "The text did not go out. Do not say it was sent or will come later, and do not say anyone will contact them. Say only: I've noted that, and carry on with the call." };
     // TEST: the same team test number that was dialed receives the text.
     const to = call.mode === "test" ? call.dialedNumber : fresh.mobileCaptured;
     const body = renderSummarySms({ firstName: fresh.firstNames[0], infoLink: s.infoLink, bookingLink: s.bookingLink });
     const r = await sendSms({ callId: call.id, leadId: fresh.id, to, body, leadPhone: fresh.phoneE164, idempotencyKey: `sms:${call.id}:summary` });
     if (r.status === "failed") return { ok: false, error: r.reason ?? "failed", message: "I was not able to send the text." };
     // Only a text that was actually handed to the provider counts. logged_only (SMS off or kill switch) sent nothing: no text_sent outcome, no promise of a queued text.
-    if (!SENT_STATUSES.includes(r.status)) return { ok: true, textSent: false, smsStatus: r.status, message: "The text could not go out automatically right now. Tell the homeowner our team will text them shortly. Do not say the text is on its way." };
+    if (!SENT_STATUSES.includes(r.status)) return { ok: true, textSent: false, smsStatus: r.status, message: "The text did not go out. Do not say it was sent, is on its way or will come later, and do not say anyone will contact them. Say only: I've noted that." };
     await setOutcome(call.id, "text_sent", "tool");
     return { ok: true, textSent: true, smsStatus: r.status, message: "The text is on its way." };
   },
@@ -131,11 +133,18 @@ const handlers: { [K in ToolName]: (ctx: Ctx, args: z.infer<(typeof schemas)[K]>
   async schedule_callback({ call, lead, now }, { datetime, note }) {
     const at = parseCallbackTime(datetime);
     if (!at || at.getTime() <= now.getTime() || at.getTime() > now.getTime() + 60 * 86400_000) return { ok: false, error: "invalid_time", message: "Please ask for a callback time in the next two months." };
-    await db.transaction(async (tx) => {
+    const problem = await callbackTimeProblem(at);
+    if (problem) { const st = await getSettings(); return { ok: false, error: "invalid_time", message: `${problem}. Callbacks only fit ${clock12(st.windowStartHour * 60)} to ${clock12(st.windowEndHour * 60)} Pacific on days that are not holidays: ask for another time.` }; }
+    const refused = await db.transaction(async (tx) => {
+      // Same guard as the Floor callback: a booking or removal made earlier in this call must not be undone.
+      const [cur] = await tx.select({ status: schema.lead.status, suppressed: schema.lead.suppressed }).from(schema.lead).where(eq(schema.lead.id, lead.id)).for("update");
+      if (!cur || cur.status === "booked" || cur.status === "removed" || cur.suppressed) return true;
       await tx.update(schema.lead).set({ nextCallAt: at, status: "callback", notes: note ? dsql`coalesce(${schema.lead.notes} || E'\n', '') || ${`callback: ${note}`}` : schema.lead.notes }).where(eq(schema.lead.id, lead.id));
       await tx.update(schema.campaignLead).set({ state: "pending", skipReason: null }).where(and(eq(schema.campaignLead.leadId, lead.id), dsql`${schema.campaignLead.state} in ('done','pending','queued','dialing')`));
       await tx.update(schema.call).set({ analysis: dsql`coalesce(${schema.call.analysis}, '{}'::jsonb) || ${JSON.stringify({ callback_note: note })}::jsonb` }).where(eq(schema.call.id, call.id));
+      return false;
     });
+    if (refused) return { ok: false, error: "not_allowed", message: "Do not set a callback. Wrap up the call politely." };
     await setOutcome(call.id, "callback", "tool", now);
     if (call.status === "ended") await finalizeCall(call.id, now);
     return { ok: true, callbackAt: at.toISOString(), message: `Callback set for ${confirmationText(at)}.` };

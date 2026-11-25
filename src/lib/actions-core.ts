@@ -62,16 +62,27 @@ export async function setTenDlcApproved(s: Session, approved: boolean) {
   return { tenDlcApproved: approved };
 }
 
+/** Links go into texts sent to homeowners: only web addresses, never javascript: or ftp:. */
+const webLink = z.string().max(300).refine((v) => { try { return ["http:", "https:"].includes(new URL(v).protocol); } catch { return false; } }, { message: "must be a web address starting with http:// or https://" }).or(z.literal(""));
 const dialerSchema = z.object({
   maxConcurrent: z.number().int().min(1).max(50), minutesCapMonth: z.number().int().min(0).max(1_000_000), windowStartHour: z.number().int().min(0).max(23), windowEndHour: z.number().int().min(1).max(24),
-  callbackNumber: z.string().max(32), infoLink: z.string().url().max(300).or(z.literal("")), bookingLink: z.string().url().max(300).or(z.literal("")),
+  callbackNumber: z.string().max(32), infoLink: webLink, bookingLink: webLink,
   cooldownHours: z.number().min(0).max(24 * 30), staleQueuedMin: z.number().int().min(1).max(120), staleInProgressMin: z.number().int().min(1).max(240),
 }).partial();
 export type DialerSettings = z.infer<typeof dialerSchema>;
+const SETTING_LABEL: Record<string, string> = { maxConcurrent: "Max concurrent calls", minutesCapMonth: "Monthly minutes cap", windowStartHour: "Window start hour", windowEndHour: "Window end hour", callbackNumber: "Callback number", infoLink: "Info link", bookingLink: "Booking link", cooldownHours: "Cooldown hours", staleQueuedMin: "Stale queued minutes", staleInProgressMin: "Stale in-progress minutes" };
+/** One plain sentence per bad field instead of a raw validation dump. */
+function settingsProblem(e: z.ZodError): string {
+  const i = e.issues[0]; const label = SETTING_LABEL[String(i?.path[0])] ?? "A setting";
+  const why = i?.code === "too_small" ? `must be at least ${i.minimum}` : i?.code === "too_big" ? `must be at most ${i.maximum}` : i?.code === "invalid_type" ? (i.expected === "int" ? "must be a whole number" : "must be a number") : (i?.message ?? "is not valid");
+  return `${label} ${why}.`;
+}
 /** Dialer & links. Admin only. Validates, writes each changed key with an audit entry. */
 export async function updateDialerSettings(s: Session, patch: DialerSettings) {
   guard(s, "dialer_links");
-  const p = dialerSchema.parse(patch);
+  const parsed = dialerSchema.safeParse(patch);
+  if (!parsed.success) throw new InputError(settingsProblem(parsed.error));
+  const p = parsed.data;
   const cur = await getSettings();
   const next = { ...cur, ...p };
   if (next.windowStartHour >= next.windowEndHour) throw new InputError("call window start must be before end");
@@ -83,6 +94,7 @@ export async function updateDialerSettings(s: Session, patch: DialerSettings) {
 
 export async function setTestNumbers(s: Session, numbers: string[]) {
   guard(s, "test_numbers");
+  if (numbers.length === 0) throw new InputError("Keep at least one team test number. With none, TEST mode cannot place any call.");
   const e164 = numbers.map((n) => toE164Test(n));
   if (e164.some((n) => !n)) throw new InputError("every test number must be a valid US number or a valid number of an allowed test country (see TEST_DIAL_COUNTRIES)");
   const uniq = [...new Set(e164 as string[])];
@@ -102,7 +114,7 @@ export async function showNumber(s: Session, leadId: string): Promise<{ phoneE16
 export async function addDncManual(s: Session, phone: string, leadId?: string | null) {
   guard(s, "dnc_add");
   const e = toE164(phone);
-  if (!e) throw new InputError("invalid phone");
+  if (!e) throw new InputError("Enter a valid US phone number, like (818) 555-0123.");
   return addDnc({ phoneE164: e, reason: "manual", leadId: leadId ?? null, actor: s.username });
 }
 /** Admin only, reason required, audited. The lead stays suppressed until an operator clears the flag. */

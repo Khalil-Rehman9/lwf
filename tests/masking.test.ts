@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { db, schema } from "@/db";
 import { listLeads, getLeadDetail, listCalls, getCallDetail, callsCsv, listDnc, floorSnapshot, calendarData, settingsView, leadOnDnc, listAvailabilityRules, listCampaignsView, healthView, qaDashboard, auditLogView } from "@/lib/queries";
 import { showNumber, addDncManual } from "@/lib/actions-core";
+import { maskPhonesInText } from "@/lib/util";
+import { maskPhone } from "@/lib/mask";
 import { mkCall, mkLead, NOW, resetDb, seedBasics, sess, TEST_NUMBERS } from "./helpers";
 
 const op = sess("operator");
@@ -62,5 +64,27 @@ describe("health and QA views", () => {
     expect(q.groups).toHaveLength(1); expect(q.groups[0]).toMatchObject({ variant: "A", agentVersion: "v1", total: 3 });
     expect(q.groups[0].guardrails.no_rates_quoted).toEqual({ pass: 2, fail: 1, rate: 66.7 }); expect(q.groups[0].guardrails.max_two_pushes.rate).toBe(100);
     expect(q.failures).toHaveLength(1); expect(q.failures[0].failed[0].check).toBe("no_rates_quoted"); expect(JSON.stringify(q)).not.toContain("5550987");
+  });
+});
+
+describe("phone-like text is masked in transcripts and analysis", () => {
+  const cases: [string, string[]][] = [
+    ["call 875766681 now", ["875766681"]], ["nine digits 875-766-681", ["875-766-681"]], ["it is 818/555/5004", ["818/555/5004", "5555004"]],
+    ["spaced 3 7 5 1 2 3 4 5 6 ok", ["3 7 5 1 2 3 4 5 6"]], ["my number is 5550123 thanks", ["5550123"]], ["or (818) 555-0113 please", ["555-0113"]],
+    ["eight one eight five five five zero one one three", ["five five five zero"]], ["abroad +84 375 123 456", ["375 123 456"]], ["uk +44 20 7946 0958", ["7946 0958"]],
+  ];
+  it.each(cases)("%s", (text, gone) => { const out = maskPhonesInText(text); for (const g of gone) expect(out, g).not.toContain(g); expect(out).toContain("·"); });
+  it("keeps ordinary text, dates, times, short numbers and ids intact", () => {
+    for (const t of ["Tuesday December 9 at 5:30 PM", "slot 2026-12-10T01:30:00.000Z", "on 12/10/2026", "about 3 or 4 days", "id 0f8fad5b-d9cb-469f-a165-70867728950e", "score 6.5 out of 10"]) expect(maskPhonesInText(t), t).toBe(t);
+  });
+  it("country-aware masks keep the country code and the last four", () => {
+    expect(maskPhone("+84 375 123 456")).toBe("+84 ···-3456"); expect(maskPhone("+44 20 7946 0958")).toBe("+44 ···-0958"); expect(maskPhone("+18185550123")).toBe("(818) ···-0123");
+    expect(maskPhonesInText("(818) 555-0113")).toBe("(818) ···-0113");
+  });
+  it("call detail masks transcript and every analysis field", async () => {
+    const lead = await mkLead();
+    const call = await mkCall(lead, { transcript: [{ role: "user", message: "my number is 3 7 5 1 2 3 4 5 6" }, { role: "agent", message: "got 875-766-681?" }], analysis: { summary: "gave 875766681", callback_note: "818/555/5004", nested: { x: "818 555 0987" } } });
+    const out = JSON.stringify(await getCallDetail(op, call.id));
+    for (const n of ["3 7 5 1 2 3 4 5 6", "875-766-681", "875766681", "818/555/5004", "5550987"]) expect(out, n).not.toContain(n);
   });
 });

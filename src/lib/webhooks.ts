@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- untyped third-party JSON payloads are narrowed field by field */
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { hmacHex, safeEqual, log } from "./util";
 import { env } from "./env";
@@ -76,7 +76,10 @@ export async function handleElevenLabs(raw: string, header: string | null, now =
   const data = evt.data ?? {}; const convId = typeof data.conversation_id === "string" ? data.conversation_id : null;
   if (!evt.type || !convId) return { status: 400, body: "bad event" };
   return once("elevenlabs", `${evt.type}:${convId}`, async () => {
-    const [call] = await db.select({ id: schema.call.id, outcome: schema.call.outcome }).from(schema.call).where(eq(schema.call.elevenConversationId, convId)).limit(1);
+    let [call] = await db.select({ id: schema.call.id, outcome: schema.call.outcome }).from(schema.call).where(eq(schema.call.elevenConversationId, convId)).limit(1);
+    // A dial that timed out has no conversation id yet; the call_ref we sent as a dynamic variable comes back in the payload.
+    const ref = data.conversation_initiation_client_data?.dynamic_variables?.call_ref;
+    if (!call && typeof ref === "string") [call] = await db.update(schema.call).set({ elevenConversationId: convId }).where(and(eq(schema.call.id, ref), isNull(schema.call.elevenConversationId))).returning({ id: schema.call.id, outcome: schema.call.outcome });
     if (!call) { log("webhook.unmatched", { provider: "elevenlabs", type: evt.type }); return; } // reconciler/backfill recover it
     if (evt.type === "post_call_transcription") {
       const conv = normalizeConversation({ ...data, status: data.status === "failed" ? "failed" : "done", has_audio: data.has_audio ?? data.metadata?.has_audio });

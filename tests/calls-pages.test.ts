@@ -46,6 +46,28 @@ describe("Calls URL params", () => {
     expect(parseCallFilters({ variant: "A", qaFail: "1" }, NOW).filters).toMatchObject({ variant: "A", qaFail: true });
     expect(parseCallFilters({ source: "seed", script: "C" }, NOW).filters).not.toHaveProperty("source");
   });
+  it("Seeded is off unless seeded=1; Mode accepts only test or live", () => {
+    expect(parseCallFilters({}, NOW).filters).not.toHaveProperty("seeded"); expect(parseCallFilters({}, NOW).filters).not.toHaveProperty("mode");
+    expect(parseCallFilters({ seeded: "1", mode: "live" }, NOW).filters).toMatchObject({ seeded: true, mode: "live" });
+    expect(parseCallFilters({ seeded: "yes", mode: "prod" }, NOW).filters).not.toHaveProperty("seeded"); expect(parseCallFilters({ mode: "prod" }, NOW).filters).not.toHaveProperty("mode");
+    expect(parseCallFilters({ seeded: "1", mode: "test" }, NOW).raw).toEqual({ seeded: "1", mode: "test" }); // kept by the table, panel and CSV export links
+  });
+});
+
+describe("Calls Seeded and Mode filters", () => {
+  beforeEach(async () => { await resetDb(); await seedBasics(); });
+  it("seeded demo calls are hidden by default and shown with the filter; mode narrows test and live", async () => {
+    const l = await mkLead();
+    await mkCall(l, { status: "ended", outcome: "declined", mode: "test", createdAt: h(-1) });
+    await mkCall(await mkLead(), { status: "ended", outcome: "booked", mode: "live", createdAt: h(-2) });
+    await mkCall(await mkLead({ sourceFile: "seed" }), { status: "ended", outcome: "removed", mode: "test", source: "seed", isSeeded: true, createdAt: h(-3) });
+    const v = sess("viewer"); const f = (x: Parameters<typeof listCalls>[1]) => listCalls(v, x, NOW).then((r) => r.rows.map((c) => c.outcome).sort());
+    expect(await f({})).toEqual(["booked", "declined"]);
+    expect(await f({ seeded: true })).toEqual(["booked", "declined", "removed"]);
+    expect(await f({ mode: "live" })).toEqual(["booked"]); expect(await f({ mode: "test" })).toEqual(["declined"]);
+    expect(await f({ mode: "test", seeded: true })).toEqual(["declined", "removed"]);
+    expect((await listCalls(v, { seeded: true }, NOW)).rows.find((c) => c.outcome === "removed")?.seeded).toBe(true);
+  });
 });
 
 describe("tool events on Call detail", () => {

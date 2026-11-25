@@ -14,6 +14,19 @@ const base = (over: Partial<GateCtx> = {}): GateCtx => ({
 const fail = (ctx: GateCtx) => { const r = evaluateGates(ctx); return r.ok ? null : { reason: r.skipReason, gate: r.gate }; };
 const lead = (o: Partial<GateCtx["lead"]>) => ({ ...base().lead, ...o });
 
+describe("lead number must be valid E.164", () => {
+  it.each(["+123", "+1818555", "8185550111", "", "+0123456789", "+1818555011a", "+1818555011122222222"])("campaign and Call now skip %j as invalid_phone, permanently", (phoneE164) => {
+    expect(fail(base({ lead: lead({ phoneE164 }) })), phoneE164).toEqual({ reason: "invalid_phone", gate: 5 });
+    expect(fail(base({ source: "call_now", lead: lead({ phoneE164 }) }))).toEqual({ reason: "invalid_phone", gate: 5 });
+  });
+  it("valid US and international E.164 pass; Call me and seed never dial the lead number", () => {
+    expect(fail(base({ lead: lead({ phoneE164: "+18185550111" }) }))).toBeNull(); expect(fail(base({ lead: lead({ phoneE164: "+84375123456" }) }))).toBeNull();
+    expect(fail(base({ source: "call_me", userNumber: "+12025550101", lead: lead({ phoneE164: "+123" }) }))).toBeNull();
+    expect(fail(base({ source: "seed", lead: lead({ phoneE164: "+123" }) }))).toBeNull();
+    expect(PERMANENT_SKIP.has("invalid_phone")).toBe(true);
+  });
+});
+
 describe("the 11 pre-dial gates (spec 4.1), pass and fail", () => {
   it("baseline passes", () => { expect(evaluateGates(base()).ok).toBe(true); });
 
@@ -80,6 +93,13 @@ describe("the 11 pre-dial gates (spec 4.1), pass and fail", () => {
     expect(fail(base({ effectiveMode: "live", lead: lead({ consent: false }) }))).toEqual({ reason: "no_consent", gate: 7 });
     expect(fail(base({ effectiveMode: "live", lead: lead({ consent: true }) }))).toBeNull();
     expect(fail(base({ effectiveMode: "test", lead: lead({ consent: false }) }))).toBeNull();
+  });
+  it("6b a lead already booked or removed is never called, for campaign and Call now; demo sources ignore the lead status", () => {
+    expect(fail(base({ lead: lead({ status: "booked" }) }))).toEqual({ reason: "already_booked", gate: 6 });
+    expect(fail(base({ lead: lead({ status: "removed" }) }))).toEqual({ reason: "lead_removed", gate: 6 });
+    expect(fail(base({ source: "call_now", lead: lead({ status: "booked" }) }))?.reason).toBe("already_booked");
+    expect(fail(base({ lead: lead({ status: "callback" }) }))).toBeNull();
+    expect(fail(base({ source: "call_me", userNumber: "+18185550100", lead: lead({ status: "booked" }) }))).toBeNull();
   });
   it("8 lead already has a call running", () => { expect(fail(base({ activeCallForLead: true }))).toEqual({ reason: "lead_busy", gate: 8 }); });
 
@@ -150,8 +170,8 @@ describe("the 11 pre-dial gates (spec 4.1), pass and fail", () => {
   });
 
   it("permanent skip reasons are the ones that never recover", () => {
-    for (const r of ["dnc", "suppressed", "no_consent", "max_attempts", "landline_script_a"] as const) expect(PERMANENT_SKIP.has(r)).toBe(true);
-    for (const r of ["kill_switch", "outside_window", "cooldown", "no_capacity", "lead_busy"] as const) expect(PERMANENT_SKIP.has(r)).toBe(false);
+    for (const r of ["dnc", "suppressed", "no_consent", "max_attempts", "landline_script_a", "already_booked", "lead_removed"] as const) expect(PERMANENT_SKIP.has(r)).toBe(true);
+    for (const r of ["kill_switch", "outside_window", "cooldown", "no_capacity", "lead_busy", "provider_unavailable"] as const) expect(PERMANENT_SKIP.has(r)).toBe(false);
   });
 });
 afterEach(() => undefined);

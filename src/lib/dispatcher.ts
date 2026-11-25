@@ -4,8 +4,10 @@ import { getSettings, envFlags, effectiveMode, type Settings } from "./settings"
 import { evaluateGates, PERMANENT_SKIP, type CallSource, type GateResult, type SkipReason } from "./gates";
 import { activeLines, minutesUsedThisMonth, advanceStatus, setOutcome, finalizeCall, ingestConversation, completeCampaignIfDone } from "./calls";
 import { isDnc } from "./dnc";
+import { holidayRows } from "./holidays";
 import { offeredSlots } from "./availability";
-import { getEleven } from "./elevenlabs";
+import { getEleven, classifyDialError } from "./elevenlabs";
+import { creditsBlockDialing, noteCreditsRefused } from "./credits";
 import { buildDynamicVariables } from "@/agents/variables";
 import { can, ForbiddenError } from "./rbac";
 import type { Session } from "./auth";
@@ -26,7 +28,7 @@ export class InputError extends Error { constructor(msg: string) { super(msg); }
 class ProviderNotConfigured extends Error { constructor(msg: string) { super(msg); } }
 
 const minuteBucket = (now: Date) => Math.floor(now.getTime() / 60_000);
-const TRANSIENT_GLOBAL: SkipReason[] = ["kill_switch", "dialer_disabled", "outside_window", "holiday", "no_capacity", "no_quota", "settings_unavailable", "no_test_numbers", "provider_not_configured", "no_callback_number"];
+const TRANSIENT_GLOBAL: SkipReason[] = ["kill_switch", "dialer_disabled", "outside_window", "holiday", "no_capacity", "no_quota", "settings_unavailable", "no_test_numbers", "provider_not_configured", "no_callback_number", "provider_unavailable", "provider_quota"];
 
 export function pickVariant(mode: CampaignRow["variantMode"], leadId: string, attemptNo: number): "A" | "B" {
   if (mode === "A" || mode === "B") return mode;
@@ -51,19 +53,21 @@ export async function reserveCall(p: ReserveParams): Promise<Reserved> {
       if (!lead) return { ok: false, skipReason: "settings_unavailable" } as Reserved;
 
       const [dup] = await tx.select().from(schema.call).where(eq(schema.call.idempotencyKey, p.idempotencyKey));
+      // A repeat inside the same minute is only "already placed" while dialing is allowed: with the kill switch ON the true reason is the switch.
+      if (dup && settings.killSwitch !== false) return { ok: false, skipReason: "kill_switch" } as Reserved;
       if (dup) return { ok: true, call: dup, lead, settings, existing: true, slots: [] } as Reserved;
 
       const mode = effectiveMode(settings); const env = envFlags();
       const tz = PT;
       const localDate = formatInTimeZone(p.now, tz, "yyyy-MM-dd");
-      const hol = await tx.select({ d: schema.holiday.date }).from(schema.holiday).where(eq(schema.holiday.date, localDate));
+      const hol = await holidayRows(localDate, localDate, tx);
       const [active] = await tx.select({ id: schema.call.id }).from(schema.call).where(and(eq(schema.call.leadId, lead.id), inArray(schema.call.status, ["queued", "dialing", "ringing", "in_progress"]))).limit(1);
       const isCallbackDue = lead.status === "callback" && !!lead.nextCallAt && lead.nextCallAt <= p.now;
       const dialCheckNumbers = [lead.phoneE164, ...(p.userNumber ? [p.userNumber] : [])];
       const res: GateResult = evaluateGates({
         now: p.now, source: p.source, variant: p.variant, killSwitch: settings.killSwitch, effectiveMode: mode, testNumbers: settings.testNumbers, testNumberOverride: p.testNumber, userNumber: p.userNumber,
-        dialerEnabled: env.dialerEnabled && settings.dialerPaused !== true, window: { startHour: settings.windowStartHour, endHour: settings.windowEndHour }, holidays: new Set(hol.map((h) => h.d)),
-        lead: { id: lead.id, phoneE164: lead.phoneE164, phoneType: lead.phoneType, suppressed: lead.suppressed, consent: lead.consent, attempts: lead.attempts, lastCalledAt: lead.lastCalledAt },
+        dialerEnabled: env.dialerEnabled && settings.dialerPaused !== true, window: { startHour: settings.windowStartHour, endHour: settings.windowEndHour }, holidays: new Set(hol.map((h) => h.date)),
+        lead: { id: lead.id, phoneE164: lead.phoneE164, phoneType: lead.phoneType, suppressed: lead.suppressed, consent: lead.consent, attempts: lead.attempts, lastCalledAt: lead.lastCalledAt, status: lead.status },
         dnc: await isDnc(dialCheckNumbers, tx), activeCallForLead: !!active,
         campaign: p.campaign ? { maxAttempts: p.campaign.maxAttemptsPerLead, cellOnly: p.campaign.cellOnly } : undefined, isCallbackDue, cooldownHours: settings.cooldownHours,
         minutesUsedMonth: await minutesUsedThisMonth(p.now, tx), minutesCap: settings.minutesCapMonth, activeLines: await activeLines(p.now, settings, tx), maxConcurrent: settings.maxConcurrent,
@@ -119,24 +123,35 @@ export async function dialReserved(r: Extract<Reserved, { ok: true }>, now: Date
     if (!agentId || !phoneNumberId) throw new ProviderNotConfigured("agent or phone number not configured");
     const slots = (Array.isArray(call.offeredSlots) ? (call.offeredSlots as string[]) : []).map((s) => new Date(s));
     const vars = buildDynamicVariables({ ownerNames: lead.ownerNames, firstNames: lead.firstNames, city: lead.city, variant: call.variant, slots, callbackNumber: settings.callbackNumber, isTest: call.mode === "test" });
-    const res = await getEleven().outboundCall({ agentId, phoneNumberId, toNumber: call.dialedNumber, dynamicVariables: vars, idempotencyKey: call.idempotencyKey });
+    const res = await getEleven().outboundCall({ agentId, phoneNumberId, toNumber: call.dialedNumber, dynamicVariables: { ...vars, call_ref: call.id }, idempotencyKey: call.idempotencyKey });
     await advanceStatus(call.id, "dialing", { twilioCallSid: res.callSid, elevenConversationId: res.conversationId, agentVersionId: versionId, startedAt: now }, db, now);
     if (call.campaignId) await db.update(schema.campaignLead).set({ state: "dialing" }).where(and(eq(schema.campaignLead.campaignId, call.campaignId), eq(schema.campaignLead.leadId, lead.id), eq(schema.campaignLead.state, "queued")));
     log("call.dialed", { callId: call.id, source: call.source, variant: call.variant, mode: call.mode, to: maskPhone(call.dialedNumber) });
     return { ok: true, callId: call.id };
   } catch (e) {
     if (e instanceof ProviderNotConfigured) { await releaseReservation(r); return { ok: false, skipReason: "provider_not_configured" }; }
-    log("call.dial_failed", { callId: call.id, err: (e as Error).message.slice(0, 100) });
+    const kind = classifyDialError(e);
+    log("call.dial_failed", { callId: call.id, kind, err: (e as Error).message.slice(0, 100) });
+    // Provider said 429/5xx: no call was started, so the homeowner loses nothing. Give the attempt back and let the tick stop.
+    if (kind === "refused") { await releaseReservation(r); return { ok: false, skipReason: "provider_unavailable" }; }
+    // Out of credits: nothing was dialed either. Remember it for the banner and Health, give the attempt back and stop the tick.
+    if (kind === "quota") { await noteCreditsRefused(now); await releaseReservation(r); return { ok: false, skipReason: "provider_quota" }; }
+    // Timeout or cut connection: the provider may have started the call. Keep the row open (holds the line and the lead) so the post-call webhook can adopt it by call_ref; the reconciler closes it as timed_out otherwise.
+    if (kind === "unknown") {
+      await advanceStatus(call.id, "dialing", { startedAt: now }, db, now);
+      if (call.campaignId) await db.update(schema.campaignLead).set({ state: "dialing" }).where(and(eq(schema.campaignLead.campaignId, call.campaignId), eq(schema.campaignLead.leadId, lead.id), eq(schema.campaignLead.state, "queued")));
+      return { ok: true, callId: call.id };
+    }
     await advanceStatus(call.id, "ended", { endedAt: now, endedBy: "dial_error" }, db, now);
     await setOutcome(call.id, "failed", "twilio", now); await finalizeCall(call.id, now);
     return { ok: false, skipReason: "dial_failed" };
   }
 }
 
-/** Undo reserveCall when nothing was dialed because of our own configuration: no attempt used, no cooldown, same idempotency key usable next tick. */
+/** Undo reserveCall when nothing was dialed (our own configuration, or the provider refused to start a call): no attempt used, no cooldown, same idempotency key usable next tick. */
 async function releaseReservation(r: Extract<Reserved, { ok: true }>) {
   const { call, lead } = r;
-  log("call.not_configured", { callId: call.id, source: call.source });
+  log("call.released", { callId: call.id, source: call.source });
   await db.transaction(async (tx) => {
     await tx.delete(schema.call).where(and(eq(schema.call.id, call.id), eq(schema.call.status, "queued"))); // nothing references a queued, never-dialed row
     if (call.source === "campaign" || call.source === "call_now") await tx.update(schema.lead).set({ attempts: lead.attempts, lastCalledAt: lead.lastCalledAt, status: lead.status, nextCallAt: lead.nextCallAt }).where(eq(schema.lead.id, lead.id));
@@ -146,6 +161,7 @@ async function releaseReservation(r: Extract<Reserved, { ok: true }>) {
 }
 
 export async function dialLead(p: ReserveParams): Promise<DialOutcome> {
+  if (creditsBlockDialing(await getSettings().catch(() => ({ elevenCredits: null })), p.now)) return { ok: false, skipReason: "provider_quota" };
   const r = await reserveCall(p);
   if (!r.ok) return { ok: false, skipReason: r.skipReason };
   return dialReserved(r, p.now);
@@ -162,9 +178,9 @@ export async function callNow(s: Session, leadId: string, variant: "A" | "B", te
   return dialLead({ source: "call_now", leadId, variant, actor: s.username, now, idempotencyKey: `call_now:${leadId}:${variant}:${minuteBucket(now)}`, testNumber });
 }
 
-async function demoLead(kind: "call_me" | "seed", name: string, phone: string, city = "Test"): Promise<Lead> {
+async function demoLead(kind: "call_me" | "seed", name: string, phone: string, city = "Calabasas"): Promise<Lead> {
   const [ex] = await db.select().from(schema.lead).where(and(eq(schema.lead.phoneE164, phone), eq(schema.lead.sourceFile, kind))).limit(1);
-  if (ex) { const [u] = await db.update(schema.lead).set({ ownerNames: name, firstNames: firstNamesFrom(name) }).where(eq(schema.lead.id, ex.id)).returning(); return u; }
+  if (ex) { const [u] = await db.update(schema.lead).set({ ownerNames: name, firstNames: firstNamesFrom(name), city }).where(eq(schema.lead.id, ex.id)).returning(); return u; }
   const [l] = await db.insert(schema.lead).values({ sourceFile: kind, ownerNames: name, firstNames: firstNamesFrom(name), address: `${kind} demo`, city, zip: "00000", phoneE164: phone, phoneType: "cell", suppressed: false, consent: true, approved: true, dataWarnings: [] }).returning();
   return l;
 }
@@ -186,6 +202,7 @@ const SEED_PHONES: Record<Persona, string> = { warm: "+15550100001", busy: "+155
 export async function startSeed(s: Session, persona: Persona, variant: "A" | "B" = "A", now = new Date()): Promise<DialOutcome> {
   need(s);
   if (!(persona in SEED_PHONES)) throw new InputError("unknown persona");
+  if (creditsBlockDialing(await getSettings().catch(() => ({ elevenCredits: null })), now)) return { ok: false, skipReason: "provider_quota" };
   const lead = await demoLead("seed", `Seed ${persona}`, SEED_PHONES[persona], "Calabasas");
   const r = await reserveCall({ source: "seed", leadId: lead.id, variant, actor: s.username, now, idempotencyKey: `seed:${persona}:${variant}:${minuteBucket(now)}`, userNumber: SEED_PHONES[persona], seeded: true });
   if (!r.ok) return { ok: false, skipReason: r.skipReason };
@@ -201,6 +218,7 @@ export async function startSeed(s: Session, persona: Persona, variant: "A" | "B"
     return { ok: true, callId: r.call.id };
   } catch (e) {
     log("seed.failed", { callId: r.call.id, err: (e as Error).message.slice(0, 100) });
+    if (classifyDialError(e) === "quota") await noteCreditsRefused(now);
     await advanceStatus(r.call.id, "ended", { endedAt: now, endedBy: "dial_error" }, db, now); await setOutcome(r.call.id, "failed", "analysis", now);
     return { ok: false, skipReason: "dial_failed" };
   }
@@ -214,6 +232,7 @@ export async function runDispatch(now = new Date(), opts: { batch?: number } = {
   if (!settings) return { ...out, blocked: "settings_unavailable" };
   if (settings.killSwitch !== false) return { ...out, blocked: "kill_switch" };
   if (!envFlags().dialerEnabled || settings.dialerPaused === true) return { ...out, blocked: "dialer_disabled" }; // env flag or Floor Pause
+  if (creditsBlockDialing(settings, now)) return { ...out, blocked: "provider_quota" };
   const lines = await activeLines(now, settings);
   out.free = Math.max(0, settings.maxConcurrent - lines);
   if (out.free === 0) return { ...out, blocked: "no_capacity" };
@@ -225,16 +244,31 @@ export async function runDispatch(now = new Date(), opts: { batch?: number } = {
       or(isNull(schema.lead.lastCalledAt), lte(schema.lead.lastCalledAt, cooldownCut), dsql`${schema.lead.nextCallAt} is not null`)))
     // callbacks that are due first, then FIFO
     .orderBy(desc(dsql`${schema.lead.nextCallAt} is not null`), asc(schema.lead.nextCallAt), asc(schema.lead.createdAt), asc(schema.lead.id)).limit(opts.batch ?? 100);
-  out.candidates = rows.length;
-  for (const { cl, campaign, lead } of rows) {
+  // A callback the homeowner asked for is honoured even when no running campaign holds the lead (Call now, paused or stopped campaign). Leads with a pending row in a running campaign go through that row below.
+  const callbacks = await db.select().from(schema.lead).where(and(eq(schema.lead.status, "callback"), eq(schema.lead.suppressed, false), lte(schema.lead.nextCallAt, now),
+    dsql`(${schema.lead.sourceFile} is null or ${schema.lead.sourceFile} not in ('call_me','seed'))`,
+    dsql`not exists (select 1 from ${schema.campaignLead} cl join ${schema.campaign} c on c.id = cl.campaign_id where cl.lead_id = ${schema.lead.id} and cl.state = 'pending' and c.status = 'running')`))
+    .orderBy(asc(schema.lead.nextCallAt), asc(schema.lead.id)).limit(opts.batch ?? 100);
+  out.candidates = callbacks.length + rows.length;
+  // true = stop the tick (a global gate or the provider is blocking every dial)
+  const place = async (p: Parameters<typeof dialLead>[0], noCampaignRow = false) => {
+    const r = await dialLead(p);
+    if (r.ok) { if (!r.existing) out.dialed++; return false; } // an existing reservation belongs to a parallel run
+    out.skipped++;
+    if (TRANSIENT_GLOBAL.includes(r.skipReason as SkipReason)) { out.blocked = r.skipReason as SkipReason; return true; }
+    // No campaign row to mark: a callback that can never be made (DNC, landline script A, no consent) must not sit at the front of the queue forever.
+    if (noCampaignRow && PERMANENT_SKIP.has(r.skipReason as SkipReason)) await db.update(schema.lead).set({ status: "exhausted", nextCallAt: null }).where(eq(schema.lead.id, p.leadId));
+    return false;
+  };
+  let stop = false;
+  for (const lead of callbacks) {
+    if (out.dialed >= out.free) break;
+    if (await place({ source: "campaign", leadId: lead.id, variant: pickVariant("AB_alternate", lead.id, lead.attempts), actor: "dispatcher", now, idempotencyKey: `cb:${lead.id}:${lead.nextCallAt!.getTime()}` }, true)) { stop = true; break; }
+  }
+  for (const { cl, campaign, lead } of stop ? [] : rows) {
     if (out.dialed >= out.free) break;
     const variant = pickVariant(campaign.variantMode, lead.id, cl.attemptNo);
-    const r = await dialLead({ source: "campaign", leadId: lead.id, variant, actor: "dispatcher", now, campaign, idempotencyKey: `camp:${campaign.id}:${lead.id}:${cl.attemptNo + 1}` });
-    if (r.ok) { if (!r.existing) out.dialed++; } // an existing reservation belongs to a parallel run
-    else {
-      out.skipped++;
-      if (r.skipReason !== "dial_failed" && TRANSIENT_GLOBAL.includes(r.skipReason as SkipReason)) { out.blocked = r.skipReason as SkipReason; break; }
-    }
+    if (await place({ source: "campaign", leadId: lead.id, variant, actor: "dispatcher", now, campaign, idempotencyKey: `camp:${campaign.id}:${lead.id}:${cl.attemptNo + 1}` })) break;
   }
   const running = await db.select({ id: schema.campaign.id }).from(schema.campaign).where(eq(schema.campaign.status, "running"));
   for (const c of running) await completeCampaignIfDone(c.id);

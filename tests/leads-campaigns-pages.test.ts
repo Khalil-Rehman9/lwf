@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { BLOCKED_KINDS, buildTimeline, eligibility, leadDetailView, leadsMenu, leadsTable, ltvPercent } from "@/lib/read-leads";
 import { clampToWindow, planQueue, queueView, type QueueCtx, type QueueInput } from "@/lib/read-queue";
 import { campaignCards, campaignDetailView, campaignsMenu, funnel, patternNote } from "@/lib/read-campaigns";
-import { addDncManual, createCampaign, skipCampaignLead } from "@/lib/actions-core";
+import { addDncManual, createCampaign, eligiblePreview, skipCampaignLead } from "@/lib/actions-core";
 import { previewImport, previewRejectedCsv } from "@/lib/leads-import";
 import { setSetting } from "@/lib/settings";
 import { ForbiddenError } from "@/lib/rbac";
@@ -23,6 +23,10 @@ describe("lead eligibility (pure)", () => {
     expect(eligibility({ ...base, phoneType: "landline", consent: false }, 24, NOW).kind).toBe("landline");
     expect(eligibility({ ...base, consent: false }, 24, NOW).kind).toBe("no_consent");
     expect(eligibility({ ...base, status: "exhausted" }, 24, NOW).kind).toBe("max_attempts");
+    expect(eligibility({ ...base, attempts: 3, maxAttempts: 3 }, 24, NOW).kind, "attempts at the cap are blocked like the dispatcher").toBe("max_attempts");
+    expect(eligibility({ ...base, attempts: 2, maxAttempts: 3 }, 24, NOW).kind).toBe("callable");
+    expect(eligibility({ ...base, status: "booked" }, 24, NOW)).toMatchObject({ kind: "booked", blocked: true });
+    expect(eligibility({ ...base, consent: false, live: false }, 24, NOW).kind, "TEST mode does not need consent").toBe("callable");
     expect(eligibility(base, 24, NOW)).toMatchObject({ kind: "callable", blocked: false });
   });
   it("cooldown uses the Settings hours and names the next eligible time; a set call-back time bypasses it", () => {
@@ -118,18 +122,52 @@ describe("queue plan (pure)", () => {
 describe("read models on the DB", () => {
   beforeEach(async () => { await resetDb(); await seedBasics(); });
 
-  it("Leads tabs: SQL blocked rule matches the eligibility badge; numbers masked", async () => {
+  it("Leads tabs follow the dispatcher: booked and max attempts are blocked, no consent only blocks in LIVE; badge and SQL agree; numbers masked", async () => {
     const ok = await mkLead({ ownerNames: "Ok Lead" });
     await mkLead({ ownerNames: "Land Line", phoneType: "landline" });
     await mkLead({ ownerNames: "No Consent", consent: false });
+    await mkLead({ ownerNames: "Already Booked", status: "booked", attempts: 1 });
+    await mkLead({ ownerNames: "Tries Used", status: "in_progress", attempts: 3 });
     const d = await mkLead({ ownerNames: "On Dnc" }); await addDncManual(op, d.phoneE164, d.id);
     await mkLead({ ownerNames: "Cooling", lastCalledAt: new Date(Date.now() - 3600_000), status: "in_progress", attempts: 1 });
+    const kinds = (r: { eligibility: { kind: string } }[]) => r.map((x) => x.eligibility.kind);
     const all = await leadsTable(op, {});
-    expect(all.counts).toEqual({ all: 5, callable: 2, blocked: 3 });
-    for (const r of all.rows) expect(["dnc", "suppressed", "landline", "no_consent", "max_attempts"].includes(r.eligibility.kind)).toBe(r.dnc || r.phoneType === "landline" || !r.consent || r.suppressed);
-    expect((await leadsTable(op, { tab: "blocked" })).rows.map((r) => r.ownerNames).sort()).toEqual(["Land Line", "No Consent", "On Dnc"]);
+    expect(all.counts, "TEST: no consent is still callable").toEqual({ all: 7, callable: 3, blocked: 4 });
+    expect((await leadsTable(op, { tab: "blocked" })).rows.map((r) => r.ownerNames).sort()).toEqual(["Already Booked", "Land Line", "On Dnc", "Tries Used"]);
+    for (const r of all.rows) expect(r.eligibility.kind !== "callable" && r.eligibility.kind !== "cooldown", r.ownerNames).toBe(!(await leadsTable(op, { tab: "callable" })).rows.some((x) => x.id === r.id));
+    expect(kinds(all.rows)).toContain("booked"); expect(kinds(all.rows)).toContain("max_attempts");
     expect((await leadsTable(op, { tab: "callable" })).rows.find((r) => r.ownerNames === "Cooling")?.eligibility.kind).toBe("cooldown");
     expect(JSON.stringify(all)).not.toContain(ok.phoneE164);
+    const prev = process.env.OUTBOUND_MODE; process.env.OUTBOUND_MODE = "live";
+    try {
+      await setSetting("t", "mode", "live");
+      const live = await leadsTable(op, {});
+      expect(live.counts, "LIVE: no consent blocks too").toEqual({ all: 7, callable: 2, blocked: 5 });
+      expect(live.rows.find((r) => r.ownerNames === "No Consent")?.eligibility.kind).toBe("no_consent");
+    } finally { process.env.OUTBOUND_MODE = prev; }
+  });
+
+  it("a lead whose number cannot be dialed is Blocked like the dispatcher says, in the table, the tabs and the detail", async () => {
+    await mkLead({ ownerNames: "Good Phone" }); const bad = await mkLead({ ownerNames: "Bad Phone", phoneE164: "+123" });
+    expect(eligibility({ ...base, phoneE164: "+123" }, 24, NOW)).toMatchObject({ kind: "invalid_phone", blocked: true });
+    expect(eligibility({ ...base, phoneE164: "+18185550100" }, 24, NOW).kind).toBe("callable");
+    const all = await leadsTable(op, {}); expect(all.counts).toEqual({ all: 2, callable: 1, blocked: 1 });
+    expect((await leadsTable(op, { tab: "blocked" })).rows.map((r) => r.ownerNames), "tab and badge agree").toEqual(["Bad Phone"]);
+    expect(all.rows.find((r) => r.id === bad.id)?.eligibility.kind).toBe("invalid_phone");
+    expect((await leadsMenu(op)).groups.blocked.map((x) => x.sub)).toEqual([expect.stringContaining("Bad number")]);
+  });
+
+  it("a new campaign counts only leads that pass the lead gates as can be called and queued, matching the preview", async () => {
+    await mkLead({ ownerNames: "Fine One" }); await mkLead({ ownerNames: "Fine Two" });
+    await mkLead({ ownerNames: "Supp One", suppressed: true }); await mkLead({ ownerNames: "Supp Two", suppressed: true }); await mkLead({ ownerNames: "Bad Phone", phoneE164: "+123" });
+    const d = await mkLead({ ownerNames: "On Dnc" }); await addDncManual(op, d.phoneE164, d.id);
+    const prev = await eligiblePreview(op, { cellOnly: true });
+    const k = await createCampaign(op, { name: "gate", variantMode: "A", start: true });
+    const v = (await campaignDetailView(op, k.id))!;
+    expect(prev.eligible).toBe(2);
+    expect(v.funnel.find((x) => x.key === "callable")?.n, "can be called equals the preview").toBe(prev.eligible);
+    expect(v.counts.toGo, "queued excludes suppressed, DNC and bad numbers").toBe(prev.eligible);
+    expect(v.skipped).toMatchObject({ suppressed: 2, invalid_phone: 1 });
   });
 
   it("Lead detail: timeline, flags and masked phones; menu groups", async () => {

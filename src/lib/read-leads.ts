@@ -3,29 +3,33 @@ import { and, asc, count, desc, eq, inArray, sql as dsql, type SQL } from "drizz
 import { db, schema } from "@/db";
 import type { Session } from "./auth";
 import { guard } from "./actions-core";
+import { VALID_E164 } from "./gates";
 import { maskPhone } from "./mask";
 import { maskPhonesInText } from "./util";
-import { getSettings } from "./settings";
+import { getSettings, effectiveMode } from "./settings";
 import { DNC_EXISTS, REAL_LEAD, leadWhere, type LeadFilters } from "./queries";
 import { whenShortPT } from "./next-step";
 import type { EligibilityKey } from "@/components/rc/meta";
 
 // ---------- eligibility ----------
-export type EligInput = { dnc: boolean; suppressed: boolean; phoneType: string; consent: boolean; status: string; lastCalledAt: Date | null; nextCallAt: Date | null };
+/** `live` (default true): consent only blocks when the app is effectively LIVE, like gate 7. `attempts` and `maxAttempts` mirror the max-attempts gate. */
+export type EligInput = { dnc: boolean; suppressed: boolean; phoneType: string; consent: boolean; status: string; phoneE164?: string; lastCalledAt: Date | null; nextCallAt: Date | null; live?: boolean; attempts?: number; maxAttempts?: number };
 export type Eligibility = { kind: EligibilityKey; blocked: boolean; title: string; nextEligibleAt: Date | null };
 /** Kinds that keep a lead out of every campaign until a person changes something (the "Blocked" tab). Cooldown is temporary, so it counts as callable. */
-export const BLOCKED_KINDS: readonly EligibilityKey[] = ["dnc", "suppressed", "landline", "no_consent", "max_attempts"];
+export const BLOCKED_KINDS: readonly EligibilityKey[] = ["dnc", "suppressed", "landline", "no_consent", "max_attempts", "booked", "invalid_phone"];
 /**
  * Why a lead can or cannot be called right now, first reason wins. Mirrors the lead-level dial gates (lib/gates.ts):
  * DNC, suppressed, landline (script A, cell only), consent (required for LIVE), max attempts; cooldown uses the Settings value.
  */
 export function eligibility(l: EligInput, cooldownHours: number, now: Date = new Date()): Eligibility {
   const r = (kind: EligibilityKey, title: string, next: Date | null = null): Eligibility => ({ kind, blocked: BLOCKED_KINDS.includes(kind), title, nextEligibleAt: next });
+  if (l.phoneE164 != null && !VALID_E164.test(l.phoneE164)) return r("invalid_phone", "Phone number is not valid: never dialed.");
   if (l.dnc || l.status === "removed") return r("dnc", "On the Do not call list. Never called or texted.");
   if (l.suppressed) return r("suppressed", "Suppressed: skipped by every campaign.");
+  if (l.status === "booked") return r("booked", "Booked: not called again.");
   if (l.phoneType === "landline") return r("landline", "Landline: skipped by cell-only campaigns and script A.");
-  if (!l.consent) return r("no_consent", "No consent on file: LIVE calls need consent.");
-  if (l.status === "exhausted") return r("max_attempts", "No tries left.");
+  if (!l.consent && l.live !== false) return r("no_consent", "No consent on file: LIVE calls need consent.");
+  if (l.status === "exhausted" || (l.attempts != null && l.maxAttempts != null && l.attempts >= l.maxAttempts)) return r("max_attempts", "No tries left.");
   const callbackDue = l.nextCallAt != null; // the dispatcher lets a set call-back time bypass cooldown
   if (!callbackDue && l.lastCalledAt && now.getTime() - l.lastCalledAt.getTime() < cooldownHours * 3600_000) {
     const next = new Date(l.lastCalledAt.getTime() + cooldownHours * 3600_000);
@@ -33,14 +37,14 @@ export function eligibility(l: EligInput, cooldownHours: number, now: Date = new
   }
   return r("callable", "Can be called.");
 }
-/** Same rule as BLOCKED_KINDS in SQL, for the tabs and their counts. */
-export const BLOCKED_SQL = dsql`(${DNC_EXISTS} or ${schema.lead.status} in ('removed','exhausted') or ${schema.lead.suppressed} or ${schema.lead.phoneType} = 'landline' or not ${schema.lead.consent})`;
+/** Same rule as BLOCKED_KINDS in SQL, for the tabs and their counts. Must be used in a query on lead (maxTries reads "lead"."id"). */
+export const blockedSql = (live: boolean) => dsql`(${schema.lead.phoneE164} !~ ${VALID_E164.source} or ${DNC_EXISTS} or ${schema.lead.status} in ('removed','exhausted','booked') or ${schema.lead.suppressed} or ${schema.lead.phoneType} = 'landline' or ${live ? dsql`not ${schema.lead.consent}` : dsql`false`} or ${schema.lead.attempts} >= ${maxTries})`;
 
 /** LTV is stored as a percent by the importer; older rows hold a ratio. */
 export const ltvPercent = (v: number | null | undefined): number | null => (v == null ? null : v <= 1.5 ? Math.round(v * 1000) / 10 : Math.round(v * 10) / 10);
 export const WARNING_LABEL: Record<string, string> = {
   ltv_over_100: "Debt is higher than value", equity_gt_avm: "Equity is higher than value", ltv_mismatch: "LTV does not match debt and value",
-  missing_avm: "No value (AVM)", missing_first_rate: "No 1st rate", missing_address: "No address",
+  missing_avm: "No value (AVM)", missing_first_rate: "No 1st rate", missing_address: "No address", negative_value: "Negative number ignored", unknown_state: "State not recognized",
 };
 export const warningText = (w: string) => WARNING_LABEL[w] ?? w.replace(/_/g, " ");
 export const STATUS_LABEL: Record<string, string> = { new: "New", in_progress: "In progress", booked: "Booked", callback: "Callback", declined: "Declined", removed: "Removed", exhausted: "Exhausted" };
@@ -52,20 +56,21 @@ const maxTries = dsql<number>`coalesce((select max(c.max_attempts_per_lead) from
 
 export async function leadsTable(s: Session, f: LeadListFilters = {}, now = new Date()) {
   guard(s, "view");
-  const size = Math.min(f.pageSize ?? 25, 200); const page = Math.max(1, f.page ?? 1);
+  const size = Math.min(f.pageSize ?? 25, 200);
   const base = leadWhere(f);
+  const settings = await getSettings(); const live = effectiveMode(settings) === "live"; const BLOCKED_SQL = blockedSql(live);
   const tabWhere = (t: LeadTab | undefined): SQL | undefined => and(base, t === "blocked" ? BLOCKED_SQL : t === "callable" ? dsql`not ${BLOCKED_SQL}` : undefined);
-  const [settings, rows, [tot], [counts]] = await Promise.all([
-    getSettings(),
+  const [tot] = await db.select({ n: count() }).from(schema.lead).where(tabWhere(f.tab));
+  const page = Math.min(Math.max(1, f.page ?? 1), Math.max(1, Math.ceil(tot.n / size))); // a page past the end shows the last page
+  const [rows, [counts]] = await Promise.all([
     db.select({ l: schema.lead, dnc: DNC_EXISTS.mapWith(Boolean), max: maxTries.mapWith(Number) }).from(schema.lead).where(tabWhere(f.tab)).orderBy(asc(schema.lead.createdAt), asc(schema.lead.id)).limit(size).offset((page - 1) * size),
-    db.select({ n: count() }).from(schema.lead).where(tabWhere(f.tab)),
     db.select({ all: count(), blocked: dsql<number>`count(*) filter (where ${BLOCKED_SQL})`.mapWith(Number) }).from(schema.lead).where(base),
   ]);
   return {
     total: tot.n, page, pageSize: size,
     counts: { all: counts.all, blocked: counts.blocked, callable: counts.all - counts.blocked },
     rows: rows.map(({ l, dnc, max }) => {
-      const e = eligibility({ dnc, suppressed: l.suppressed, phoneType: l.phoneType, consent: l.consent, status: l.status, lastCalledAt: l.lastCalledAt, nextCallAt: l.nextCallAt }, settings.cooldownHours, now);
+      const e = eligibility({ dnc, suppressed: l.suppressed, phoneType: l.phoneType, consent: l.consent, status: l.status, phoneE164: l.phoneE164, lastCalledAt: l.lastCalledAt, nextCallAt: l.nextCallAt, live, attempts: l.attempts, maxAttempts: max }, settings.cooldownHours, now);
       return {
         id: l.id, ownerNames: l.ownerNames, address: l.address, city: l.city, zip: l.zip, propertyType: l.propertyType, yearBuilt: l.yearBuilt,
         phone: maskPhone(l.phoneE164), phoneType: l.phoneType, avm: l.avm, equity: l.equity, ltv: ltvPercent(l.ltv), firstRate: l.firstRate,
@@ -134,7 +139,7 @@ export async function leadDetailView(s: Session, id: string, now = new Date()) {
     db.select({ cl: schema.campaignLead, c: schema.campaign }).from(schema.campaignLead).innerJoin(schema.campaign, eq(schema.campaign.id, schema.campaignLead.campaignId)).where(eq(schema.campaignLead.leadId, id)),
     db.select({ at: schema.dnc.createdAt, reason: schema.dnc.reason }).from(schema.dnc).where(eq(schema.dnc.phoneE164, l.phoneE164)).limit(1),
   ]);
-  const e = eligibility({ dnc: row.dnc, suppressed: l.suppressed, phoneType: l.phoneType, consent: l.consent, status: l.status, lastCalledAt: l.lastCalledAt, nextCallAt: l.nextCallAt }, settings.cooldownHours, now);
+  const e = eligibility({ dnc: row.dnc, suppressed: l.suppressed, phoneType: l.phoneType, consent: l.consent, status: l.status, phoneE164: l.phoneE164, lastCalledAt: l.lastCalledAt, nextCallAt: l.nextCallAt, live: effectiveMode(settings) === "live", attempts: l.attempts, maxAttempts: row.max }, settings.cooldownHours, now);
   const summary = (a: unknown) => { const v = (a as Record<string, unknown> | null)?.summary; return typeof v === "string" && v ? v : null; };
   const timeline = buildTimeline({
     calls: calls.map((c) => ({ id: c.id, createdAt: c.createdAt, answeredAt: c.answeredAt, durationSec: c.durationSec, variant: c.variant, outcome: c.outcome, status: c.status, summary: summary(c.analysis) })),
@@ -171,24 +176,25 @@ const MENU_CAP = 300;
 export async function leadsMenu(s: Session, now = new Date()) {
   guard(s, "view");
   const pick = (where: SQL | undefined, order: SQL[]) => db.select({ l: schema.lead }).from(schema.lead).where(and(REAL_LEAD, where)).orderBy(...order).limit(MENU_CAP);
+  const settings = await getSettings(); const live = effectiveMode(settings) === "live"; const BLOCKED_SQL = blockedSql(live);
   const notBlocked = dsql`not ${BLOCKED_SQL}`;
   const [booked, callback, progress, blocked, other, [tot]] = await Promise.all([
-    pick(and(eq(schema.lead.status, "booked"), notBlocked), [desc(schema.lead.lastCalledAt)]),
+    pick(eq(schema.lead.status, "booked"), [desc(schema.lead.lastCalledAt)]),
     pick(and(eq(schema.lead.status, "callback"), notBlocked), [asc(schema.lead.nextCallAt)]),
     pick(and(inArray(schema.lead.status, ["in_progress", "new"]), notBlocked), [desc(schema.lead.lastCalledAt), asc(schema.lead.createdAt)]),
-    db.select({ l: schema.lead, dnc: DNC_EXISTS.mapWith(Boolean) }).from(schema.lead).where(and(REAL_LEAD, BLOCKED_SQL)).orderBy(asc(schema.lead.ownerNames)).limit(MENU_CAP),
+    db.select({ l: schema.lead, dnc: DNC_EXISTS.mapWith(Boolean), max: maxTries.mapWith(Number) }).from(schema.lead).where(and(REAL_LEAD, BLOCKED_SQL, dsql`${schema.lead.status} <> 'booked'`)).orderBy(asc(schema.lead.ownerNames)).limit(MENU_CAP),
     pick(and(inArray(schema.lead.status, ["declined"]), notBlocked), [desc(schema.lead.lastCalledAt)]),
     db.select({ n: count(), blocked: dsql<number>`count(*) filter (where ${BLOCKED_SQL})`.mapWith(Number) }).from(schema.lead).where(REAL_LEAD),
   ]);
-  const why = (l: typeof schema.lead.$inferSelect, dnc: boolean) => eligibility({ dnc, suppressed: l.suppressed, phoneType: l.phoneType, consent: l.consent, status: l.status, lastCalledAt: null, nextCallAt: null }, 0, now).kind;
-  const WHY: Partial<Record<EligibilityKey, string>> = { dnc: "On Do not call", suppressed: "Suppressed", landline: "Landline", no_consent: "No consent", max_attempts: "No tries left" };
+  const why = (l: typeof schema.lead.$inferSelect, dnc: boolean, max: number) => eligibility({ dnc, suppressed: l.suppressed, phoneType: l.phoneType, consent: l.consent, status: l.status, phoneE164: l.phoneE164, lastCalledAt: null, nextCallAt: null, live, attempts: l.attempts, maxAttempts: max }, 0, now).kind;
+  const WHY: Partial<Record<EligibilityKey, string>> = { dnc: "On Do not call", suppressed: "Suppressed", landline: "Landline", no_consent: "No consent", max_attempts: "No tries left", invalid_phone: "Bad number" };
   return {
     total: tot.n, callable: tot.n - tot.blocked, blocked: tot.blocked,
     groups: {
       booked: booked.map(({ l }) => ({ id: l.id, name: l.ownerNames, sub: `${l.city} · ${l.avm ? `$${(l.avm / 1e6).toFixed(2)}M` : "no value"}`, dot: "success" as const })),
       callback: callback.map(({ l }) => ({ id: l.id, name: l.ownerNames, sub: `${l.city}${l.nextCallAt ? ` · ${whenShortPT(l.nextCallAt, now)}` : ""}`, dot: "warning" as const })),
       progress: progress.map(({ l }) => ({ id: l.id, name: l.ownerNames, sub: `${l.city} · ${l.status === "new" ? "not called yet" : `try ${l.attempts}`}`, dot: "live" as const })),
-      blocked: blocked.map(({ l, dnc }) => ({ id: l.id, name: l.ownerNames, sub: `${l.city} · ${WHY[why(l, dnc)] ?? "Blocked"}`, dot: "danger" as const })),
+      blocked: blocked.map(({ l, dnc, max }) => ({ id: l.id, name: l.ownerNames, sub: `${l.city} · ${WHY[why(l, dnc, max)] ?? "Blocked"}`, dot: "danger" as const })),
       other: other.map(({ l }) => ({ id: l.id, name: l.ownerNames, sub: `${l.city} · declined`, dot: "neutral" as const })),
     },
   };

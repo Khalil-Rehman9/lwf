@@ -40,7 +40,7 @@ export function EligibilityBadge({ kind, title }: { kind: EligibilityKey; title?
 
 /** Filter chip with a colour dot and a count. Renders a link when `href` is set (URL-driven filters), else a button. */
 export function Chip({ label, count, color, selected, href, onClick }: { label: string; count?: number; color?: string; selected?: boolean; href?: string; onClick?: () => void }) {
-  const cls = `inline-flex h-[30px] items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-[13px] no-underline transition-colors duration-hover hover:no-underline ${selected ? "border-rc-ink bg-rc-ink font-semibold text-rc-on-ink hover:text-rc-on-ink" : "border-rc-border bg-rc-surface font-medium text-rc-text hover:bg-rc-canvas hover:text-rc-text"}`;
+  const cls = `inline-flex h-[30px] items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 max-md:min-h-11 max-md:min-w-11 max-md:justify-center text-[13px] no-underline transition-colors duration-hover hover:no-underline ${selected ? "border-rc-ink bg-rc-ink font-semibold text-rc-on-ink hover:text-rc-on-ink" : "border-rc-border bg-rc-surface font-medium text-rc-text hover:bg-rc-canvas hover:text-rc-text"}`;
   const body = <>{color && <Dot color={color} />}{label}{count != null && <span className={`rc-num ${selected ? "text-rc-dark-muted" : "text-rc-muted"}`}>{count.toLocaleString("en-US")}</span>}</>;
   if (href) return <Link href={href} role="tab" aria-selected={!!selected} className={cls} scroll={false}>{body}</Link>;
   return <button type="button" role="tab" aria-selected={!!selected} onClick={onClick} className={cls}>{body}</button>;

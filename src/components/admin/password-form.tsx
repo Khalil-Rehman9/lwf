@@ -28,7 +28,7 @@ export function PasswordForm({ username, action }: { username: string; action: (
         <label htmlFor="pw-new" className="text-sm font-medium">New password</label>
         <span className="relative flex items-center">
           <input id="pw-new" type={show ? "text" : "password"} value={next} onChange={(e) => setNext(e.target.value)} required autoComplete="new-password" maxLength={PASSWORD_MAX} aria-describedby="pw-rules pw-strength" className={`${input} pr-11`} />
-          <button type="button" onClick={() => setShow((v) => !v)} aria-label={show ? "Hide password" : "Show password"} aria-pressed={show} className="absolute right-1.5 inline-flex size-8 items-center justify-center rounded-rc-control text-rc-muted hover:bg-rc-canvas hover:text-rc-text">
+          <button type="button" onClick={() => setShow((v) => !v)} aria-label={show ? "Hide password" : "Show password"} aria-pressed={show} className="absolute right-1.5 inline-flex size-8 items-center justify-center rounded-rc-control text-rc-muted max-md:size-11 hover:bg-rc-canvas hover:text-rc-text">
             {show ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
           </button>
         </span>

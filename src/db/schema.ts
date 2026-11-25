@@ -24,7 +24,7 @@ export const lead = pgTable("lead", {
   status: text("status", { enum: ["new", "in_progress", "booked", "callback", "declined", "removed", "exhausted"] }).notNull().default("new"),
   attempts: integer("attempts").notNull().default(0), lastCalledAt: ts("last_called_at"), nextCallAt: ts("next_call_at"),
   dncScrubbedAt: ts("dnc_scrubbed_at"), notes: text("notes"), createdAt: createdAt(),
-}, (t) => [uniqueIndex("lead_phone_address_uq").on(t.phoneE164, t.address), index("lead_zip_idx").on(t.zip), index("lead_city_idx").on(t.city)]);
+}, (t) => [uniqueIndex("lead_phone_address_uq").on(t.phoneE164, t.address), index("lead_zip_idx").on(t.zip), index("lead_city_idx").on(t.city), index("lead_status_next_idx").on(t.status, t.nextCallAt)]);
 
 export const campaign = pgTable("campaign", {
   id: id(), name: text("name").notNull(), zips: text("zips").array().notNull().default(sql`'{}'`), cities: text("cities").array().notNull().default(sql`'{}'`),
@@ -63,6 +63,7 @@ export const call = pgTable("call", {
 }, (t) => [
   uniqueIndex("call_one_active_per_lead").on(t.leadId).where(sql`${t.status} in ('queued','dialing','ringing','in_progress')`),
   index("call_conv_idx").on(t.elevenConversationId), index("call_sid_idx").on(t.twilioCallSid),
+  index("call_created_idx").on(t.createdAt), index("call_lead_idx").on(t.leadId),
 ]);
 
 export const toolCall = pgTable("tool_call", {

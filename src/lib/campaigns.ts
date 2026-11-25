@@ -1,11 +1,11 @@
 import { and, asc, eq, inArray, notInArray, sql as dsql, count } from "drizzle-orm";
 import { z } from "zod";
-import { db, schema, type Tx } from "@/db";
+import { db, schema, type Exec, type Tx } from "@/db";
 import { can, ForbiddenError } from "./rbac";
 import type { Session } from "./auth";
 import { audit } from "./audit";
-import { getSettings, envFlags, effectiveMode } from "./settings";
-import { evaluateGates, GATE } from "./gates";
+import { getSettings, envFlags, effectiveMode, dialerOn } from "./settings";
+import { evaluateGates, GATE, PERMANENT_SKIP, type SkipReason } from "./gates";
 import { isDnc, dncSet } from "./dnc";
 import { InputError } from "./dispatcher";
 
@@ -33,30 +33,37 @@ function filterRest(f: Filters) {
 }
 
 export type Preview = { matching: number; eligible: number; skipped: Record<string, number> };
-/** Eligible leads after the lead-level gates. Time and capacity gates (kill switch, dialer, window, busy, cooldown, quota) are evaluated at dial time. */
-export async function eligiblePreview(s: Session, f: Filters & { variantMode?: "A" | "B" | "AB_alternate"; maxAttemptsPerLead?: number; cellOnly?: boolean }): Promise<Preview> {
-  need(s);
+type GateOpts = { variantMode?: "A" | "B" | "AB_alternate"; maxAttemptsPerLead?: number; cellOnly?: boolean };
+type LeadRow = typeof schema.lead.$inferSelect;
+/** Lead-level gates for each lead (null = can be called). Time and capacity gates (kill switch, dialer, window, busy, cooldown, quota) are evaluated at dial time. */
+async function leadVerdicts(leads: LeadRow[], f: GateOpts, exec: Exec = db): Promise<(SkipReason | null)[]> {
   const settings = await getSettings();
-  const leads = await db.select().from(schema.lead).where(baseFilter(f));
-  const dnc = await dncSet(leads.map((l) => l.phoneE164));
+  const dnc = await dncSet(leads.map((l) => l.phoneE164), exec);
   const mode = effectiveMode(settings); const variant = f.variantMode === "B" ? "B" : "A";
-  const skipped: Record<string, number> = {}; let eligible = 0;
-  for (const l of leads) {
+  return leads.map((l) => {
     const r = evaluateGates({
       now: new Date(), source: "campaign", variant, killSwitch: false, effectiveMode: mode, testNumbers: settings.testNumbers, dialerEnabled: true,
       window: { startHour: 0, endHour: 24 }, holidays: new Set(), lead: { id: l.id, phoneE164: l.phoneE164, phoneType: l.phoneType, suppressed: l.suppressed, consent: l.consent, attempts: l.attempts, lastCalledAt: null },
       dnc: dnc.has(l.phoneE164), activeCallForLead: false, campaign: { maxAttempts: f.maxAttemptsPerLead ?? 3, cellOnly: f.cellOnly ?? true }, isCallbackDue: false, cooldownHours: 0,
       minutesUsedMonth: 0, minutesCap: 1, activeLines: 0, maxConcurrent: 1,
     }, { skip: [GATE.mode] });
-    if (r.ok) eligible++; else skipped[r.skipReason] = (skipped[r.skipReason] ?? 0) + 1;
-  }
+    return r.ok ? null : r.skipReason;
+  });
+}
+export async function eligiblePreview(s: Session, f: Filters & GateOpts): Promise<Preview> {
+  need(s);
+  const leads = await db.select().from(schema.lead).where(baseFilter(f));
+  const skipped: Record<string, number> = {}; let eligible = 0;
+  for (const r of await leadVerdicts(leads, f)) { if (r) skipped[r] = (skipped[r] ?? 0) + 1; else eligible++; }
   return { matching: leads.length, eligible, skipped };
 }
 
-async function populate(tx: Tx, campaignId: string, f: Filters) {
-  const ids = await tx.select({ id: schema.lead.id }).from(schema.lead).where(baseFilter(f)).orderBy(asc(schema.lead.createdAt), asc(schema.lead.id));
-  for (let i = 0; i < ids.length; i += 500) await tx.insert(schema.campaignLead).values(ids.slice(i, i + 500).map((l) => ({ campaignId, leadId: l.id }))).onConflictDoNothing();
-  return ids.length;
+/** Leads that already fail a permanent lead-level gate enter the campaign as skipped, so "can be called" and the queue match the preview and the dialer. */
+async function populate(tx: Tx, campaignId: string, f: Filters & GateOpts) {
+  const leads = await tx.select().from(schema.lead).where(baseFilter(f)).orderBy(asc(schema.lead.createdAt), asc(schema.lead.id));
+  const verdicts = await leadVerdicts(leads, f, tx);
+  for (let i = 0; i < leads.length; i += 500) await tx.insert(schema.campaignLead).values(leads.slice(i, i + 500).map((l, k) => { const r = verdicts[i + k]; return r && PERMANENT_SKIP.has(r) ? { campaignId, leadId: l.id, state: "skipped" as const, skipReason: r } : { campaignId, leadId: l.id }; })).onConflictDoNothing();
+  return leads.length;
 }
 
 export async function createCampaign(s: Session, raw: CampaignInput) {
@@ -67,7 +74,7 @@ export async function createCampaign(s: Session, raw: CampaignInput) {
       name: i.name, zips: i.zips, cities: i.cities, variantMode: i.variantMode, maxAttemptsPerLead: i.maxAttemptsPerLead, cellOnly: i.cellOnly, includeDoNotMail: i.includeDoNotMail,
       status: i.start ? "running" : "draft", createdBy: s.username,
     }).returning();
-    const n = await populate(tx, c.id, { zips: c.zips, cities: c.cities, includeDoNotMail: c.includeDoNotMail });
+    const n = await populate(tx, c.id, { zips: c.zips, cities: c.cities, includeDoNotMail: c.includeDoNotMail, variantMode: c.variantMode, maxAttemptsPerLead: c.maxAttemptsPerLead, cellOnly: c.cellOnly });
     await audit(s.username, "campaign.create", `campaign:${c.id}`, null, { name: c.name, leads: n, status: c.status }, tx);
     return { ...c, leads: n };
   });
@@ -107,13 +114,13 @@ export async function campaignStats(id: string) {
   const by = Object.fromEntries(states.map((x) => [x.state, Number(x.n)]));
   const total = states.reduce((a, x) => a + Number(x.n), 0);
   return {
-    id, name: c.name, status: c.status, displayStatus: displayStatus(c.status), leads: total, toGo: (by.pending ?? 0) + (by.queued ?? 0) + (by.dialing ?? 0),
+    id, name: c.name, status: c.status, displayStatus: displayStatus(c.status, dialerOn(await getSettings())), leads: total, toGo: (by.pending ?? 0) + (by.queued ?? 0) + (by.dialing ?? 0),
     calls: Number(calls.calls), answered: calls.answered, booked: calls.booked, skippedTotal: by.skipped ?? 0, skipped: Object.fromEntries(skipRows.map((x) => [x.r ?? "unknown", Number(x.n)])),
   };
 }
 export async function listCampaigns() {
   const rows = await db.select().from(schema.campaign).orderBy(asc(schema.campaign.createdAt));
-  return Promise.all(rows.map(async (c) => ({ ...c, displayStatus: displayStatus(c.status), stats: await campaignStats(c.id) })));
+  return Promise.all(rows.map(async (c) => ({ ...c, displayStatus: displayStatus(c.status, dialerOn(await getSettings())), stats: await campaignStats(c.id) })));
 }
 void isDnc;
 

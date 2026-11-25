@@ -39,15 +39,30 @@ export interface ElevenClient {
   upsertAgent(spec: AgentSpec): Promise<{ agentId: string }>;
   /** Find or create the workspace post-call webhook for `url`. Never throws: when the API refuses, returns a manual step for the dashboard. */
   ensurePostCallWebhook(url: string): Promise<WebhookSetup>;
+  /** Read-only plan usage. null = unknown (no permission, network, odd answer): never treated as an alarm. */
+  getCredits(): Promise<ElevenCredits | null>;
 }
+export type ElevenCredits = { used: number; limit: number; resetUnix: number | null };
 
 const BASE = "https://api.elevenlabs.io";
 /** HTTP failure with a short, secret-free message. 4xx are final (never retried). */
+const QUOTA_RE = /quota_exceeded|insufficient[_ ]credits?|credits?[^"]{0,30}(used up|exhausted|exceeded|insufficient)|payment[_ ]required|character[_ ]limit/i;
+export const isQuotaText = (t: string) => QUOTA_RE.test(t);
 export class ElevenHttpError extends Error {
-  constructor(method: string, path: string, readonly status: number) {
+  /** The refusal is about credits or billing. Decided from the status and the error text; the text itself is never kept or logged. */
+  readonly quota: boolean;
+  constructor(method: string, path: string, readonly status: number, body = "") {
     const hint = status === 410 ? " (endpoint removed)" : status === 404 ? " (not found)" : status === 401 || status === 403 ? " (check API key permissions)" : status === 422 ? " (invalid request)" : status === 429 ? " (rate limited)" : "";
     super(`elevenlabs ${method} ${path.split("?")[0].replace(/[A-Za-z0-9_-]{20,}/g, ":id")} -> ${status}${hint}`);
+    this.quota = status === 402 || QUOTA_RE.test(body);
   }
+}
+/** What a failed outbound-call request means: "refused" = no call started (429, 5xx), "unknown" = timeout or cut connection so a call may be live, "rejected" = permanent refusal. */
+export function classifyDialError(e: unknown): "refused" | "unknown" | "rejected" | "quota" {
+  if (e instanceof ElevenHttpError && e.quota) return "quota";
+  if (e instanceof ElevenHttpError) return e.status === 429 || e.status >= 500 ? "refused" : "rejected";
+  const name = (e as { name?: string } | null)?.name;
+  return name === "TimeoutError" || name === "AbortError" || e instanceof TypeError ? "unknown" : "rejected";
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export type RealElevenOpts = { pollIntervalMs?: number; simTimeoutMs?: number };
@@ -58,8 +73,15 @@ export class RealEleven implements ElevenClient {
   constructor(private key: string, opts: RealElevenOpts = {}) { this.pollMs = opts.pollIntervalMs ?? 2000; this.simTimeoutMs = opts.simTimeoutMs ?? 45_000; }
   private async req(method: string, path: string, body?: unknown, raw = false): Promise<Response> {
     const res = await fetch(BASE + path, { method, headers: { "xi-api-key": this.key, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(15000) });
-    if (!res.ok && !(raw && res.status === 404)) throw new ElevenHttpError(method, path, res.status);
+    if (!res.ok && !(raw && res.status === 404)) throw new ElevenHttpError(method, path, res.status, await res.text().then((t) => t.slice(0, 1000)).catch(() => ""));
     return res;
+  }
+  async getCredits(): Promise<ElevenCredits | null> {
+    try {
+      const j = (await (await this.req("GET", "/v1/user/subscription")).json()) as { character_count?: unknown; character_limit?: unknown; next_character_count_reset_unix?: unknown };
+      if (typeof j.character_count !== "number" || typeof j.character_limit !== "number" || !(j.character_limit > 0)) return null;
+      return { used: j.character_count, limit: j.character_limit, resetUnix: typeof j.next_character_count_reset_unix === "number" ? j.next_character_count_reset_unix : null };
+    } catch { return null; } // a key without that permission, or any failure, is "unknown", not an alarm
   }
   async outboundCall(r: DialRequest): Promise<DialResult> {
     const res = await this.req("POST", "/v1/convai/twilio/outbound-call", {
@@ -194,10 +216,10 @@ export function normalizeConversation(raw: unknown): ConversationData {
 export class MockEleven implements ElevenClient {
   /** Names of simulation tests the mock "created": one per persona, reused on every run (mirrors the real client). */
   simTests = new Set<string>(); simRuns = 0;
-  dials: DialRequest[] = []; conversations = new Map<string, ConversationData>(); failNextDial = false; agents = new Map<string, AgentSpec>();
-  reset() { this.dials = []; this.conversations.clear(); this.failNextDial = false; this.agents.clear(); this.webhookSetups = []; this.simTests.clear(); this.simRuns = 0; }
+  dials: DialRequest[] = []; conversations = new Map<string, ConversationData>(); failNextDial: boolean | Error = false; agents = new Map<string, AgentSpec>();
+  reset() { this.dials = []; this.conversations.clear(); this.failNextDial = false; this.agents.clear(); this.webhookSetups = []; this.simTests.clear(); this.simRuns = 0; this.credits = null; }
   async outboundCall(r: DialRequest): Promise<DialResult> {
-    if (this.failNextDial) { this.failNextDial = false; throw new Error("mock dial failure"); }
+    if (this.failNextDial) { const e = this.failNextDial instanceof Error ? this.failNextDial : new Error("mock dial failure"); this.failNextDial = false; throw e; }
     this.dials.push(r);
     const h = sha256(r.idempotencyKey).slice(0, 16);
     return { conversationId: `conv_mock_${h}`, callSid: `CAmock${h}` };
@@ -217,6 +239,9 @@ export class MockEleven implements ElevenClient {
     return { conversationId: `sim_mock_${persona}`, status: "done", transcript, analysis: { transcript_summary: `Simulated ${persona} persona`, data_collection_results: { outcome: { value: outcome } } }, durationSec: 30, startedAtUnix: null, hasAudio: false };
   }
   webhookSetups: string[] = [];
+  /** Plan usage the mock reports; null = unknown (key cannot read it). */
+  credits: ElevenCredits | null = null;
+  async getCredits() { return this.credits; }
   async upsertAgent(s: AgentSpec) { const agentId = s.existingAgentId ?? `agent_mock_${s.variant}`; this.agents.set(agentId, s); return { agentId }; }
   async ensurePostCallWebhook(url: string): Promise<WebhookSetup> { this.webhookSetups.push(url); return { webhookId: "wh_mock", created: false, manualStep: null }; }
 }

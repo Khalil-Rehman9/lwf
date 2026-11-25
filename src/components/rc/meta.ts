@@ -31,7 +31,7 @@ export const OUTCOME_META: Record<OutcomeKey, OutcomeMeta> = {
 export const OUTCOME_ORDER = Object.keys(OUTCOME_META) as OutcomeKey[];
 export const isOutcome = (v: unknown): v is OutcomeKey => typeof v === "string" && v in OUTCOME_META;
 
-export type EligibilityKey = "callable" | "dnc" | "suppressed" | "landline" | "no_consent" | "not_approved" | "cooldown" | "max_attempts" | "booked";
+export type EligibilityKey = "callable" | "dnc" | "suppressed" | "landline" | "no_consent" | "not_approved" | "cooldown" | "max_attempts" | "booked" | "invalid_phone";
 export const ELIGIBILITY_META: Record<EligibilityKey, { label: string; border: string; fg: string; icon?: LucideIcon }> = {
   callable: { label: "Callable", border: "#BFE0CB", fg: "var(--rc-success-text)", icon: Check },
   dnc: { label: "DNC", border: "#F1C9C9", fg: "var(--rc-danger-text)", icon: Ban },
@@ -42,6 +42,7 @@ export const ELIGIBILITY_META: Record<EligibilityKey, { label: string; border: s
   not_approved: { label: "Not approved", border: "var(--rc-border)", fg: "var(--rc-text-2)" },
   cooldown: { label: "Cooldown", border: "var(--rc-border)", fg: "var(--rc-text-2)" },
   max_attempts: { label: "Max attempts", border: "var(--rc-border)", fg: "var(--rc-text-2)" },
+  invalid_phone: { label: "Bad number", border: "var(--rc-border)", fg: "var(--rc-text-2)" },
 };
 
 export const QA_LABELS = { max_two_pushes: "Max two pushes", no_rates_quoted: "No rates quoted", identified_as_ai: "Said it is an AI", banned_words_absent: "No banned words" } as const;

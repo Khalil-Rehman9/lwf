@@ -19,7 +19,7 @@ export function RevealNumber({ leadId, masked, allowed, className = "" }: { lead
       <span className="rc-num text-[13px]">{full ?? masked}</span>
       {logged ? <span title="This reveal is in the audit log" className="rounded-[5px] bg-rc-success-tint px-1.5 text-[11px] font-medium leading-[18px] text-rc-success-text">Logged</span>
         : allowed && (
-          <button type="button" disabled={busy} className="h-5 rounded-[5px] border border-rc-border px-1.5 text-[11px] font-medium text-rc-text-2 hover:bg-rc-canvas disabled:opacity-60" onClick={async () => {
+          <button type="button" disabled={busy} className="h-5 rounded-[5px] border border-rc-border px-1.5 text-[11px] max-md:h-11 max-md:min-w-11 font-medium text-rc-text-2 hover:bg-rc-canvas disabled:opacity-60" onClick={async () => {
             setBusy(true); const fd = new FormData(); fd.set("leadId", leadId);
             const r = await showNumberAction(fd); setBusy(false);
             if (r.ok && r.data) { setFull(maskless(r.data.phone)); setLogged(true); setErr(null); t.current = setTimeout(() => setFull(null), 30_000); } else if (!r.ok) setErr(r.error);
@@ -49,7 +49,7 @@ export function FlagSwitch({ leadId, flag, on, canEdit, label, size = "sm", hide
   const locked = flag === "dnc" && on;
   const title = !canEdit ? (flag === "dnc" ? "Your role cannot add numbers to Do not call" : "Your role cannot change lead flags") : locked ? HINT_DNC_ON : undefined;
   return (
-    <span className="relative z-[1] inline-flex flex-col">
+    <span className={`relative inline-flex flex-col ${ask ? "z-30" : "z-[1]"}`}>
       <Switch on={val} label={name} hideLabel={hideLabel} size={size} danger={flag === "suppressed" || flag === "dnc"} disabled={!canEdit || locked} busy={pending} title={title ?? `${name}: ${val ? "on" : "off"}`}
         onChange={(next) => {
           if (flag === "consent" && next) { setAsk(true); return; }
@@ -78,7 +78,7 @@ export function CallMenu({ leadId, mode, testNumbers, disabledReason, size = "sm
   const [script, setScript] = useState<"A" | "B">("A"); const ref = useRef<HTMLDetailsElement>(null); const router = useRouter();
   if (disabledReason) return <span title={disabledReason} className={`relative z-[1] ${full ? "flex-1" : ""}`}><button type="button" disabled className={buttonClass(variant, size, full ? "w-full" : "")}><Phone aria-hidden="true" />{label}</button></span>;
   return (
-    <details ref={ref} className={`group relative z-[1] ${full ? "flex-1" : ""}`}>
+    <details ref={ref} className={`group relative z-[1] open:z-30 ${full ? "flex-1" : ""}`}>
       <summary className={buttonClass(variant, size, `list-none [&::-webkit-details-marker]:hidden ${full ? "w-full" : ""}`)}><Phone aria-hidden="true" />{label}<ChevronDown className="transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
       <form className={`absolute ${align === "left" ? "left-0" : "right-0"} z-30 flex w-[260px] flex-col gap-2.5 rounded-rc-card border border-rc-border bg-rc-surface p-3 text-left shadow-rc-pop ${up ? "bottom-full mb-1.5" : "mt-1.5"}`}
         onSubmit={(e) => {
@@ -89,7 +89,7 @@ export function CallMenu({ leadId, mode, testNumbers, disabledReason, size = "sm
         }}>
         <span className="rc-label">Script</span>
         <span role="radiogroup" aria-label="Script" className="inline-flex rounded-rc-control border border-rc-border bg-rc-canvas p-[3px]">
-          {(["A", "B"] as const).map((v) => <button key={v} type="button" role="radio" aria-checked={script === v} onClick={() => setScript(v)} className={`h-7 flex-1 rounded-[6px] text-[13px] font-medium ${script === v ? "bg-rc-surface shadow-[0_0_0_1px_var(--rc-border)]" : "text-rc-text-2"}`}>Script {v}</button>)}
+          {(["A", "B"] as const).map((v) => <button key={v} type="button" role="radio" aria-checked={script === v} onClick={() => setScript(v)} className={`h-7 flex-1 rounded-[6px] text-[13px] font-medium max-md:h-11 ${script === v ? "bg-rc-surface shadow-[0_0_0_1px_var(--rc-border)]" : "text-rc-text-2"}`}>Script {v}</button>)}
         </span>
         {mode === "test" ? (
           <label className="flex flex-col gap-1 text-xs text-rc-text-2">Team phone (TEST mode)

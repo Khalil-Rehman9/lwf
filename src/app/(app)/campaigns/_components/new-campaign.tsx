@@ -9,7 +9,7 @@ import { Switch } from "@/components/rc/switch";
 import { UrlModal, useClosePanel } from "@/components/rc/modal";
 import { createCampaignAction, previewCampaignAction, type PreviewData } from "@/app/actions/campaigns";
 
-const REASON: Record<string, string> = { dnc: "Do not call", landline_script_a: "Landline", no_consent: "No consent", suppressed: "Suppressed", max_attempts: "No tries left", do_not_mail: "Do Not Mail" };
+const REASON: Record<string, string> = { dnc: "Do not call", landline_script_a: "Landline", no_consent: "No consent", suppressed: "Suppressed", max_attempts: "No tries left", invalid_phone: "Invalid phone number", do_not_mail: "Do Not Mail" };
 type Form = { name: string; zips: string[]; cities: string[]; mode: "A" | "B" | "AB_alternate"; tries: number; cellOnly: boolean; excludeDnm: boolean; start: boolean };
 
 export function NewCampaignModal({ cities }: { cities: { city: string; n: number }[] }) {

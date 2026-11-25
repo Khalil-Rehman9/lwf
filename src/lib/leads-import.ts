@@ -6,6 +6,7 @@ import { toE164 } from "./phone";
 import { firstNamesFrom } from "./names";
 import { dncSet } from "./dnc";
 import { maskPhone } from "./mask";
+import { maskPhonesInText } from "./util";
 import { can, ForbiddenError } from "./rbac";
 import type { Session } from "./auth";
 import { audit } from "./audit";
@@ -51,7 +52,7 @@ export async function parseLeadFile(buf: Buffer | Uint8Array, filename: string):
   const lower = filename.toLowerCase();
   if (lower.endsWith(".xlsx")) {
     const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(buf as never);
+    try { await wb.xlsx.load(buf as never); } catch { throw new ImportError("unreadable_file"); }
     const ws = wb.worksheets[0];
     if (!ws) throw new ImportError("empty_file");
     const headers: string[] = []; ws.getRow(1).eachCell({ includeEmpty: true }, (c, i) => { headers[i - 1] = cellText(c.value).trim(); });
@@ -63,7 +64,7 @@ export async function parseLeadFile(buf: Buffer | Uint8Array, filename: string):
     });
     return { headers: headers.filter(Boolean), rows };
   }
-  if (lower.endsWith(".csv") || lower.endsWith(".txt")) {
+  if (lower.endsWith(".csv")) {
     const text = Buffer.from(buf).toString("utf8").replace(/^﻿/, "");
     const r = Papa.parse<Record<string, string>>(text, { header: true, skipEmptyLines: "greedy", transformHeader: (h) => h.trim() });
     if (r.errors.some((e) => e.type === "Delimiter" && r.data.length === 0)) throw new ImportError("empty_file");
@@ -82,15 +83,31 @@ export function autoMap(headers: string[]): Mapping {
   return m;
 }
 
+const SUFFIX = { k: 1e3, m: 1e6, b: 1e9 } as const;
 const num = (v: string | undefined): number | null => {
   if (v == null || v === "") return null;
-  const n = Number(String(v).replace(/[$,%\s]/g, "")); return Number.isFinite(n) ? n : null;
+  const t = String(v).replace(/[$,%\s]/g, ""); const sfx = /^(-?\d*\.?\d+)([kmb])$/i.exec(t);
+  const n = sfx ? Number(sfx[1]) * SUFFIX[sfx[2].toLowerCase() as keyof typeof SUFFIX] : Number(t); return Number.isFinite(n) ? n : null;
+};
+/** Largest values the columns can hold with room to spare (bigint, integer, real); anything bigger is a typo, not data. */
+const LIMITS = { money: 1e11, ltv: 1e4, rate: 100 } as const;
+const STATES: Record<string, string> = Object.fromEntries(Object.entries({
+  AL: "alabama", AK: "alaska", AZ: "arizona", AR: "arkansas", CA: "california", CO: "colorado", CT: "connecticut", DE: "delaware", DC: "district of columbia", FL: "florida", GA: "georgia", HI: "hawaii", ID: "idaho", IL: "illinois", IN: "indiana", IA: "iowa",
+  KS: "kansas", KY: "kentucky", LA: "louisiana", ME: "maine", MD: "maryland", MA: "massachusetts", MI: "michigan", MN: "minnesota", MS: "mississippi", MO: "missouri", MT: "montana", NE: "nebraska", NV: "nevada", NH: "new hampshire", NJ: "new jersey",
+  NM: "new mexico", NY: "new york", NC: "north carolina", ND: "north dakota", OH: "ohio", OK: "oklahoma", OR: "oregon", PA: "pennsylvania", RI: "rhode island", SC: "south carolina", SD: "south dakota", TN: "tennessee", TX: "texas", UT: "utah", VT: "vermont",
+  VA: "virginia", WA: "washington", WV: "west virginia", WI: "wisconsin", WY: "wyoming",
+}).map(([code, name]) => [name, code]));
+/** "New York" -> NY, "ny" -> NY; null when the text is not a state. */
+const stateCode = (raw: string): string | null => {
+  const t = raw.trim().toLowerCase().replace(/\./g, "");
+  if (STATES[t]) return STATES[t];
+  return /^[a-z]{2}$/.test(t) && Object.values(STATES).includes(t.toUpperCase()) ? t.toUpperCase() : null;
 };
 export const normalizeAddress = (a: string) => a.toLowerCase().replace(/[.,#]/g, " ").replace(/\s+/g, " ").trim();
 const truthy = (v: string | undefined) => /^(y|yes|true|1|x)$/i.test((v ?? "").trim());
 
-export type ReportCounts = { total: number; added: number; duplicate: number; invalidPhone: number; dnc: number; warnings: number };
-export type Rejected = { row: number; reason: "invalid_phone" | "duplicate_in_file" | "duplicate_existing" | "dnc"; data: Record<string, string> };
+export type ReportCounts = { total: number; added: number; duplicate: number; invalidPhone: number; invalidValue: number; dnc: number; warnings: number };
+export type Rejected = { row: number; reason: "invalid_phone" | "invalid_value" | "duplicate_in_file" | "duplicate_existing" | "dnc"; data: Record<string, string> };
 export type NormalizedLead = typeof schema.lead.$inferInsert;
 export type ImportPlan = { report: ReportCounts; leads: NormalizedLead[]; rejected: Rejected[]; nationalDncChecked: boolean };
 
@@ -99,15 +116,20 @@ export async function scrubNationalDnc(numbers: string[]): Promise<{ checked: bo
   void numbers; return { checked: false, hits: new Set() };
 }
 
-function normalizeRow(raw: Record<string, string>, m: Mapping, filename: string): { lead?: NormalizedLead; invalid?: true } {
+function normalizeRow(raw: Record<string, string>, m: Mapping, filename: string): { lead?: NormalizedLead; invalid?: true; invalidValue?: true } {
   const g = (f: Field) => { const h = m[f]; return h ? (raw[h] ?? "").trim() : ""; };
   const phone = toE164(g("phone"));
   if (!phone) return { invalid: true };
   const owners = g("ownerNames");
   const warnings: string[] = [];
-  const avm = num(g("avm")); const debt = num(g("totalDebt")); let equity = num(g("equity")); let ltv: number | null = null;
-  const ltvRaw = g("ltv");
+  let avm = num(g("avm")); let debt = num(g("totalDebt")); let equity = num(g("equity")); let ltv: number | null = null;
+  const ltvRaw = g("ltv"); const rate = num(g("firstRate")); const year = num(g("yearBuilt"));
   if (ltvRaw) { const n = num(ltvRaw); if (n != null) ltv = !ltvRaw.includes("%") && n <= 1.5 ? n * 100 : n; }
+  if ([avm, debt, equity].some((v) => v != null && Math.abs(v) > LIMITS.money) || (ltv != null && Math.abs(ltv) > LIMITS.ltv) || (rate != null && Math.abs(rate) > LIMITS.rate) || (year != null && (year < 1000 || year > 2200))) return { invalidValue: true };
+  // A negative value or rate is a data error: keep it out of the store and say so.
+  if ((avm != null && avm < 0) || (debt != null && debt < 0) || (rate != null && rate < 0)) warnings.push("negative_value");
+  if (avm != null && avm < 0) avm = null;
+  if (debt != null && debt < 0) debt = null;
   if (avm == null) warnings.push("missing_avm");
   if (equity == null && avm != null && debt != null) equity = avm - debt;
   const computedLtv = avm && debt != null && avm > 0 ? (debt / avm) * 100 : null;
@@ -115,19 +137,20 @@ function normalizeRow(raw: Record<string, string>, m: Mapping, filename: string)
   if (avm != null && equity != null && equity > avm) warnings.push("equity_gt_avm");
   if (ltv != null && computedLtv != null && Math.abs(ltv - computedLtv) > 1) warnings.push("ltv_mismatch");
   if ((ltv != null && ltv > 100) || (computedLtv != null && computedLtv > 100)) warnings.push("ltv_over_100");
-  const rate = num(g("firstRate"));
-  if (rate == null) warnings.push("missing_first_rate");
+  if (m.firstRate && (rate == null || rate < 0)) warnings.push("missing_first_rate"); // a file with no rate column is not a data problem
   const alt = (g("altPhone").split(/[;,|]/).map((x) => toE164(x.trim())).filter((x): x is string => !!x && x !== phone));
   const pt = g("phoneType").toLowerCase();
   const zip = (g("zip").match(/\d{5}/)?.[0]) ?? "";
-  const state = g("state").trim().slice(0, 2).toUpperCase() || "CA";
+  const stateRaw = g("state").trim(); const known = stateRaw ? stateCode(stateRaw) : "CA";
+  if (!known) warnings.push("unknown_state");
+  const state = known ?? "CA";
   if (!g("address")) warnings.push("missing_address");
   return {
     lead: {
       sourceFile: filename, ownerNames: owners, firstNames: firstNamesFrom(owners), address: g("address"), city: g("city"), state, zip,
-      propertyType: g("propertyType") || null, yearBuilt: num(g("yearBuilt")) ? Math.trunc(num(g("yearBuilt"))!) : null, phoneE164: phone,
+      propertyType: g("propertyType") || null, yearBuilt: year ? Math.trunc(year) : null, phoneE164: phone,
       phoneType: /cell|mobile|wireless/.test(pt) ? "cell" : /land|voip|fixed/.test(pt) ? "landline" : "unknown", altPhones: alt,
-      avm: avm != null ? Math.round(avm) : null, totalDebt: debt != null ? Math.round(debt) : null, equity: equity != null ? Math.round(equity) : null, ltv, firstRate: rate, lender: g("lender") || null,
+      avm: avm != null ? Math.round(avm) : null, totalDebt: debt != null ? Math.round(debt) : null, equity: equity != null ? Math.round(equity) : null, ltv, firstRate: rate != null && rate >= 0 ? rate : null, lender: g("lender") || null,
       doNotMail: truthy(g("doNotMail")), suppressed: false, consent: false, approved: false, dataWarnings: warnings, status: "new",
     },
   };
@@ -136,10 +159,11 @@ function normalizeRow(raw: Record<string, string>, m: Mapping, filename: string)
 /** Pure-ish dry run: normalize, dedupe in file and against DB, DNC check. Writes nothing. */
 export async function planImport(parsed: Parsed, mapping: Mapping, filename: string): Promise<ImportPlan> {
   if (!mapping.phone) throw new ImportError("phone_column_required");
-  const report: ReportCounts = { total: parsed.rows.length, added: 0, duplicate: 0, invalidPhone: 0, dnc: 0, warnings: 0 };
+  const report: ReportCounts = { total: parsed.rows.length, added: 0, duplicate: 0, invalidPhone: 0, invalidValue: 0, dnc: 0, warnings: 0 };
   const rejected: Rejected[] = []; const candidates: { lead: NormalizedLead; rowNo: number; raw: Record<string, string> }[] = [];
   parsed.rows.forEach((raw, i) => {
     const n = normalizeRow(raw, mapping, filename);
+    if (n.invalidValue) { report.invalidValue++; rejected.push({ row: i + 2, reason: "invalid_value", data: raw }); return; }
     if (!n.lead) { report.invalidPhone++; rejected.push({ row: i + 2, reason: "invalid_phone", data: raw }); return; }
     candidates.push({ lead: n.lead, rowNo: i + 2, raw });
   });
@@ -169,7 +193,8 @@ export async function planImport(parsed: Parsed, mapping: Mapping, filename: str
 export function rejectedCsv(rejected: Rejected[]): string {
   if (rejected.length === 0) return "";
   const cols = [...new Set(rejected.flatMap((r) => Object.keys(r.data)))];
-  const esc = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
+  // Full numbers only leave through the audited Show number action, so every cell is masked, including ones the mapping never read (second phone columns).
+  const esc = (v: string) => { const m = maskPhonesInText(v); return /^[=+\-@\t\r]/.test(m) ? `'${m}` : m; };
   return Papa.unparse({ fields: ["row", "reason", ...cols], data: rejected.map((r) => [String(r.row), r.reason, ...cols.map((c) => esc(r.data[c] ?? ""))]) });
 }
 

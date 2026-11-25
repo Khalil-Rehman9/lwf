@@ -72,7 +72,7 @@ describe("recording notice and greeting", () => {
     for (const v of ["A", "B"] as const) {
       const { firstMessage, prompt } = loadScript(v);
       expect(firstMessage).toMatch(/an AI assistant for \{\{lo_name\}\} at \{\{company\}\}\. This call may be recorded\./);
-      expect(prompt).toMatch(/may be recorded/); expect(findBannedWord(prompt + firstMessage)).toBeNull();
+      expect(prompt).toMatch(/may be recorded/); expect(findBannedWord(prompt.replace(/^- Banned phrases.*$/m, "") + firstMessage)).toBeNull();
       const vars = buildDynamicVariables({ ownerNames: "Family Trust", city: "Calabasas", variant: v, slots: [], callbackNumber: "+18185550100", isTest: false });
       const spoken = firstMessage.replace(/\{\{(\w+)\}\}/g, (_, k) => String(vars[k]));
       expect(spoken).toMatch(/^Hi there, this is Reconnect/); expect(spoken).not.toMatch(/Hi ,/);
@@ -201,7 +201,7 @@ describe("text_sent only when a text was really handed to the provider", () => {
     const lead = await mkLead(); const c = await mkCall(lead); const cid = c.elevenConversationId!;
     await runTool("capture_mobile_number", { conversation_id: cid, number: "818-555-0987" }, NOW);
     const r = await tool("send_sms_summary", cid);
-    expect(r.body).toMatchObject({ ok: true, textSent: false, smsStatus: "logged_only" }); expect(String(r.body.message)).toMatch(/text them shortly/);
+    expect(r.body).toMatchObject({ ok: true, textSent: false, smsStatus: "logged_only" }); expect(String(r.body.message)).toMatch(/Do not say it was sent/); expect(String(r.body.message)).not.toMatch(/shortly|team will/);
     expect((await db.select().from(schema.sms))[0].status).toBe("logged_only"); expect((await callOf(c.id)).outcome).toBeNull();
     expect((await floorSnapshot(op, NOW)).liveCalls[0].progressStep).toBe(2); // number captured, text NOT sent
     await setSetting("t", "smsEnabled", true);

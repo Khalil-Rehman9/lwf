@@ -23,6 +23,7 @@ export async function changeOwnPassword(session: Session | null | undefined, cur
   const ok = currentPassword.length > 0 && currentPassword.length <= 1024 && (await argon2.verify(u.passwordHash, currentPassword).catch(() => false));
   if (!ok) { await recordFailure(key, now); throw new InputError("Current password is incorrect."); }
   if (newPassword.length < PASSWORD_MIN || newPassword.length > PASSWORD_MAX) throw new InputError(`New password must be ${PASSWORD_MIN} to ${PASSWORD_MAX} characters.`);
+  if (newPassword.trim().length === 0) throw new InputError("New password cannot be blank.");
   if (newPassword === currentPassword) throw new InputError("New password must differ from the current one.");
   if (newPassword.trim().toLowerCase() === u.username.toLowerCase()) throw new InputError("New password must not be your username.");
   const hash = await hashPassword(newPassword);

@@ -9,11 +9,13 @@ export type Settings = {
   callbackNumber: string; infoLink: string; bookingLink: string; cooldownHours: number; staleQueuedMin: number; staleInProgressMin: number;
   /** Floor Pause/Resume: stops the automatic dispatcher only (Call now, Call me still work). DIALER_ENABLED env must also be true. */
   dialerPaused: boolean;
+  /** Cached ElevenLabs plan usage and the last dial refused for credits (see lib/credits.ts). Written by the system, never by a person. */
+  elevenCredits: { used: number; limit: number; resetUnix: number | null; checkedAt: string; exhaustedAt: string | null } | null;
 };
 export const DEFAULTS: Settings = {
   killSwitch: true, mode: "test", smsEnabled: false, smsReadiness: { tenDlcApproved: false }, testNumbers: [],
   maxConcurrent: 3, minutesCapMonth: 600, windowStartHour: 9, windowEndHour: 20, callbackNumber: "", infoLink: "", bookingLink: "",
-  cooldownHours: 24, staleQueuedMin: 3, staleInProgressMin: 20, dialerPaused: false,
+  cooldownHours: 24, staleQueuedMin: 3, staleInProgressMin: 20, dialerPaused: false, elevenCredits: null,
 };
 export async function getSettings(): Promise<Settings> {
   const rows = await db.select().from(schema.setting);
@@ -28,6 +30,8 @@ export async function setSetting<K extends keyof Settings>(actor: string, key: K
     await audit(actor, "setting.update", `setting:${key}`, maskDeep(prev?.value ?? DEFAULTS[key]), maskDeep(value), tx); // phone numbers are masked in the audit trail
   });
 }
+/** The automatic dialer is on only when the env flag is on and nobody paused it on the Floor. */
+export const dialerOn = (s: Pick<Settings, "dialerPaused">) => envFlags().dialerEnabled && s.dialerPaused !== true;
 export const envFlags = () => ({ outboundLive: process.env.OUTBOUND_MODE === "live", dialerEnabled: process.env.DIALER_ENABLED === "true", mock: process.env.MOCK_PROVIDERS === "true" });
 /** Effective mode: live only when DB mode=live AND env OUTBOUND_MODE=live. */
 export const effectiveMode = (s: Settings): "test" | "live" => (s.mode === "live" && envFlags().outboundLive ? "live" : "test");

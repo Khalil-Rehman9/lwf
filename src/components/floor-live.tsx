@@ -34,7 +34,8 @@ const NOT_YET = "Not available yet: needs a phone provider feature we have not s
 const hourPT = (ms: number) => Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", hourCycle: "h23" }).format(ms));
 
 export function FloorLive({ initial, perms }: { initial: FloorView; perms: FloorPerms }) {
-  const { data, error, mutate } = useSWR("/api/floor", fetcher, { fallbackData: initial, refreshInterval: 3000, revalidateOnFocus: true, keepPreviousData: true, dedupingInterval: 1000 });
+  // Poll fast only while a call is live.
+  const { data, error, mutate } = useSWR("/api/floor", fetcher, { fallbackData: initial, refreshInterval: (latest) => (latest?.tiles.some((t) => t.kind === "live") ? 3000 : 10_000), revalidateOnFocus: true, keepPreviousData: true, dedupingInterval: 1000 });
   const d = data ?? initial;
   const path = usePathname(); const params = useSearchParams();
   const href = (panel: string, id?: string) => openPanelHref(path, params, panel, id);
@@ -89,8 +90,8 @@ export function FloorLive({ initial, perms }: { initial: FloorView; perms: Floor
         </div>
         <span>{d.window.holiday ? "Holiday · no calls today" : d.window.open ? `Calling hours open · till ${fmtHour(d.window.endHour)} PT` : `Calling hours closed · opens ${opensLabel ?? "later"}`}</span>
         <span className="inline-flex items-center gap-2"><span><span className="rc-num">{d.minutes.used.toLocaleString("en-US")}</span> of <span className="rc-num">{d.minutes.cap.toLocaleString("en-US")}</span> minutes this month</span><Meter value={d.minutes.cap ? d.minutes.used / d.minutes.cap : 0} className="w-16" color={d.minutes.cap && d.minutes.used / d.minutes.cap >= 0.9 ? "var(--rc-danger)" : "var(--rc-ink)"} label="Minutes used this month" /></span>
-        {d.sms.enabled ? <span>SMS on</span> : <Link href="/settings#set-safety" className="text-rc-warning-text no-underline hover:text-rc-warning-strong hover:underline">SMS off · {d.sms.queued} queued</Link>}
-        <Link href={href("system")} scroll={false} className="inline-flex items-center gap-1.5 text-rc-text-2 no-underline hover:text-rc-text hover:underline"><Dot color={d.system.ok ? "var(--rc-success)" : "var(--rc-warning)"} />{d.system.ok ? "All systems OK" : `${plural(d.system.issues, "system")} need${d.system.issues === 1 ? "s" : ""} a look`}</Link>
+        {d.sms.enabled ? <span>SMS on</span> : <Link href="/settings#set-safety" className="text-rc-warning-text no-underline hover:text-rc-warning-strong hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center">SMS off · {d.sms.queued} queued</Link>}
+        <Link href={href("system")} scroll={false} className="inline-flex items-center gap-1.5 text-rc-text-2 no-underline hover:text-rc-text hover:underline max-md:min-h-11"><Dot color={d.system.ok ? "var(--rc-success)" : "var(--rc-warning)"} />{d.system.ok ? "All systems OK" : `${plural(d.system.issues, "system")} need${d.system.issues === 1 ? "s" : ""} a look`}</Link>
         <span className="ml-auto !border-l-0 text-xs text-rc-muted" aria-live="polite">{error ? "Reconnecting…" : drift > 6 ? `Updated ${drift}s ago` : "Live"}</span>
       </div>
       {error && <div role="alert" className="rounded-rc-card border border-rc-danger-tint bg-rc-danger-tint px-4 py-2.5 text-sm text-rc-danger-strong">{error.message === "signed_out" ? <>Your session expired. <Link className="underline" href="/login">Sign in again</Link>.</> : "Could not refresh the floor. Showing the last data."}</div>}

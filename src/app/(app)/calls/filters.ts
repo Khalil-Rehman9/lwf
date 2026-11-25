@@ -9,9 +9,9 @@ const isDate = (v?: string) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
 export const RANGES = { today: "Today", "7d": "Last 7 days", "30d": "Last 30 days", all: "All time" } as const;
 export type RangeKey = keyof typeof RANGES;
 /** URL params kept by the Calls table, side panel and CSV export (handoff: outcome, source, script, qa=fail, from, to, q, page, id). `range` picks a preset; from/to win over it. */
-export const CALL_PARAMS = ["outcome", "source", "script", "qa", "range", "from", "to", "q"] as const;
+export const CALL_PARAMS = ["outcome", "source", "script", "qa", "mode", "seeded", "range", "from", "to", "q"] as const;
 
-/** Query string -> filters. Dates are Pacific calendar days. Default range is the last 7 days. Seeded demo calls stay hidden. */
+/** Query string -> filters. Dates are Pacific calendar days. Default range is the last 7 days. Seeded demo calls stay hidden unless `seeded=1`. */
 export function parseCallFilters(sp: SP, now = new Date()): { filters: CallFilters; raw: Record<string, string>; range: RangeKey | "custom"; rangeLabel: string } {
   const raw: Record<string, string> = {};
   for (const k of CALL_PARAMS) { const v = one(sp[k]); if (v) raw[k] = v.slice(0, 100); }
@@ -23,6 +23,8 @@ export function parseCallFilters(sp: SP, now = new Date()): { filters: CallFilte
   if (raw.script === "A" || raw.script === "B") f.variant = raw.script;
   if (raw.source === "campaign" || raw.source === "call_now") f.source = raw.source;
   if (raw.qa === "fail") f.qaFail = true;
+  if (raw.mode === "test" || raw.mode === "live") f.mode = raw.mode;
+  if (raw.seeded === "1") f.seeded = true;
   if (raw.q?.trim()) f.q = raw.q.trim();
   const day = (offset: number) => ptToUtc(datePT(now.getTime() - offset * 86_400_000), "00:00");
   let range: RangeKey | "custom" = raw.range && raw.range in RANGES ? (raw.range as RangeKey) : "7d";

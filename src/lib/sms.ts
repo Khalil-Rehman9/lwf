@@ -8,10 +8,22 @@ import { toE164 } from "./phone";
 import { sha256, log } from "./util";
 import { env } from "./env";
 
-export const STOP_WORDS = ["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"] as const;
+export const STOP_WORDS = ["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "REVOKE", "OPTOUT"] as const;
+/** Free text is an opt-out only for these unambiguous phrasings; anything vaguer stays "other" for a person to read. */
+const STOP_PHRASES = [
+  /^(please\s+)?(stop|quit|unsubscribe)(\s+(it|now|please|all))*$/,
+  /\b(stop|quit|cease)\s+(all\s+)?(texting|texts?|messag(?:es|ing)|calling|calls?|contacting|sending|emailing)\b/,
+  /\b(do\s*not|don'?t|dont)\s+(text|message|call|contact)\s+me\b/,
+  /\b(remove|take)\s+me\s+(off|from)\b/,
+  /\bopt(?:ed)?[\s-]*out\b/, /\bunsubscribe\b/, /\brevoke\b.*\bconsent\b/,
+];
+/** The carrier keywords, ignoring case, spaces and punctuation ("Opt-out", "stop all!"). */
+export const isStopKeyword = (body: string) => (STOP_WORDS as readonly string[]).includes(body.toUpperCase().replace(/[^A-Z0-9]/g, ""));
 export const classifyInbound = (body: string): "stop" | "help" | "other" => {
+  const t = body.trim().toLowerCase().replace(/[\u2018\u2019]/g, "'");
+  if (isStopKeyword(body) || STOP_PHRASES.some((r) => r.test(t))) return "stop";
   const w = body.trim().toUpperCase().replace(/[.!\s]+$/g, "");
-  return (STOP_WORDS as readonly string[]).includes(w) ? "stop" : w === "HELP" || w === "INFO" ? "help" : "other";
+  return w === "HELP" || w === "INFO" ? "help" : "other";
 };
 
 /** Spec 7.5 template. Always ends with the opt-out line. */
@@ -89,7 +101,7 @@ export async function handleInboundSms(i: { from: string; body: string; messageS
   const s = await getSettings();
   await db.transaction(async (tx) => {
     const [prev] = await tx.select({ leadId: schema.sms.leadId }).from(schema.sms).where(and(eq(schema.sms.to, from), eq(schema.sms.direction, "out"))).orderBy(desc(schema.sms.createdAt)).limit(1);
-    await tx.insert(schema.sms).values({ leadId: prev?.leadId ?? null, to: "inbound", from: null, body: kind === "other" ? "[inbound message]" : i.body.trim().slice(0, 40), direction: "in", status: "received", twilioSid: i.messageSid });
+    await tx.insert(schema.sms).values({ leadId: prev?.leadId ?? null, to: "inbound", from: null, body: kind === "help" || isStopKeyword(i.body) ? i.body.trim().slice(0, 40) : kind === "stop" ? "[opt-out message]" : "[inbound message]", direction: "in", status: "received", twilioSid: i.messageSid });
   });
   if (kind === "stop") {
     const n = await db.transaction(async (tx) => {

@@ -17,8 +17,20 @@ export function safeEqual(a: string | null | undefined, b: string | null | undef
 }
 /** Stable small non-negative integer from a string. */
 export function hashInt(s: string): number { return createHash("sha256").update(s).digest().readUInt32BE(0); }
-/** Replace anything that looks like a phone number in free text. */
-export function maskPhonesInText(t: string): string { return t.replace(/\+?\d[\d\s().-]{8,}\d/g, (m) => (m.replace(/\D/g, "").length >= 10 ? maskPhone(m) : m)); }
+const DIGIT_WORDS = "zero|oh|one|two|three|four|five|six|seven|eight|nine";
+const SPOKEN_DIGITS = new RegExp(`\\b(?:(?:${DIGIT_WORDS})[\\s,.-]+){6,}(?:${DIGIT_WORDS})\\b`, "gi");
+/** UUIDs are matched first only so their digit groups are left alone. */
+const NUMBER_RUN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{3}\/\d{3}\/\d{4}|[+(]*\d[\d\s().-]{5,}\d/gi;
+const DATE_LIKE = /^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}$/;
+/** Replace anything that looks like a phone number in free text: digit runs of 7 or more (any common separator), numbers read out as words, and country-aware masks. Under 10 digits nothing useful can be kept, so the run becomes "···". */
+export function maskPhonesInText(t: string): string {
+  return t.replace(SPOKEN_DIGITS, "···").replace(NUMBER_RUN, (m) => {
+    if (m.includes("-") && /^[0-9a-f]{8}-/i.test(m) && m.length === 36) return m;
+    const digits = m.replace(/\D/g, "").length;
+    if (digits < 7 || DATE_LIKE.test(m)) return m;
+    return digits >= 10 ? maskPhone(m) : "···";
+  });
+}
 /** Mask phone-like strings anywhere inside a JSON value. */
 export function maskDeep<T>(v: T): T { return v == null ? v : (JSON.parse(maskPhonesInText(JSON.stringify(v))) as T); }
 /** Structured log line; never pass phone numbers or transcripts. Only ids and codes. */

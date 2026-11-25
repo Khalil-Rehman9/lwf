@@ -20,6 +20,7 @@ async function main() {
   // settings (insert only missing keys; kill switch ON by default)
   const overrides = existsSync("data/settings.seed.json") ? JSON.parse(readFileSync("data/settings.seed.json", "utf8")) : {};
   for (const [key, value] of Object.entries({ ...DEFAULTS, ...overrides })) {
+    if (value === null) continue; // system-written caches (e.g. credits) have no seed value and the column is NOT NULL
     await db.insert(schema.setting).values({ key, value: value as never }).onConflictDoNothing({ target: schema.setting.key });
   }
   // holidays: current + next year

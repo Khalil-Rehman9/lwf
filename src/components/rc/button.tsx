@@ -11,7 +11,7 @@ const variants: Record<ButtonVariant, string> = {
   "danger-solid": "bg-rc-danger-text font-semibold text-white hover:bg-rc-danger-strong hover:text-white",
   ghost: "text-rc-text-2 hover:bg-[rgba(17,17,17,.045)] hover:text-rc-text",
 };
-const sizes: Record<ButtonSize, string> = { sm: "h-[30px] px-2.5", md: "h-9 px-3.5" };
+const sizes: Record<ButtonSize, string> = { sm: "h-[30px] px-2.5 max-md:min-h-11 max-md:min-w-11", md: "h-9 px-3.5 max-md:min-h-11 max-md:min-w-11" };
 /** Class string for any element that should look like a button (links, form submit buttons, labels). */
 export const buttonClass = (variant: ButtonVariant = "secondary", size: ButtonSize = "md", extra = "") => `${base} ${variants[variant]} ${sizes[size]} ${extra}`.trim();
 
@@ -33,4 +33,4 @@ export function Segmented({ label, children }: { label: string; children: ReactN
   return <div role="group" aria-label={label} className="inline-flex rounded-rc-control border border-rc-border bg-rc-canvas p-[3px]">{children}</div>;
 }
 export const segmentClass = (selected: boolean) =>
-  `inline-flex h-7 items-center rounded-[6px] px-3 text-[13px] font-medium no-underline transition-colors duration-hover hover:no-underline ${selected ? "bg-rc-surface text-rc-text shadow-[0_0_0_1px_var(--rc-border)]" : "text-rc-text-2 hover:text-rc-text"}`;
+  `inline-flex h-7 items-center max-md:min-h-11 rounded-[6px] px-3 text-[13px] font-medium no-underline transition-colors duration-hover hover:no-underline ${selected ? "bg-rc-surface text-rc-text shadow-[0_0_0_1px_var(--rc-border)]" : "text-rc-text-2 hover:text-rc-text"}`;

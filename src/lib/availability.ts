@@ -1,6 +1,7 @@
 import { and, eq, gte, inArray, lt, sql as dsql } from "drizzle-orm";
 import { db, schema, type Exec } from "@/db";
 import { PT, ptToUtc, ptParts } from "./time";
+import { holidayRows } from "./holidays";
 import { can } from "./rbac";
 import { ForbiddenError } from "./rbac";
 import type { Session } from "./auth";
@@ -11,6 +12,8 @@ import { validateRule } from "./availability-grid";
 export const SLOT_STEP_MIN = 30; // grid between offered start times
 export const BOOKING_MIN = 10;   // length of one booking
 export const MIN_LEAD_HOURS = 2;
+/** The agent offers and books only the next week. */
+export const BOOKING_HORIZON_DAYS = 7;
 export const ACTIVE_BOOKING = ["booked", "confirmed", "moved"] as const;
 
 export type SlotStatus = "open" | "booked" | "confirmed" | "blocked";
@@ -26,7 +29,7 @@ export async function generateSlots(opts: { from: Date; days?: number }, exec: E
   const days = opts.days ?? 14;
   const first = ptParts(opts.from).date; const last = addDays(first, days - 1);
   const rules = await exec.select().from(schema.availability);
-  const hols = new Set((await exec.select({ d: schema.holiday.date }).from(schema.holiday).where(and(gte(schema.holiday.date, first), dsql`${schema.holiday.date} <= ${last}`))).map((h) => h.d));
+  const hols = new Set((await holidayRows(first, last, exec)).map((h) => h.date));
   const rangeStart = ptToUtc(first, "00:00"); const rangeEnd = ptToUtc(addDays(last, 1), "00:00");
   const bookings = await exec.select().from(schema.booking).where(and(inArray(schema.booking.status, [...ACTIVE_BOOKING]), gte(schema.booking.startAt, rangeStart), lt(schema.booking.startAt, rangeEnd)));
   const byTime = new Map(bookings.map((b) => [b.startAt.getTime(), b]));
@@ -51,8 +54,9 @@ export async function generateSlots(opts: { from: Date; days?: number }, exec: E
 /** The n nearest open future slots with at least MIN_LEAD_HOURS lead. */
 export async function offeredSlots(n = 2, now = new Date(), exec: Exec = db): Promise<Date[]> {
   const min = now.getTime() + MIN_LEAD_HOURS * 3600_000;
-  const slots = await generateSlots({ from: now, days: 21 }, exec);
-  return slots.filter((s) => s.status === "open" && s.startAt.getTime() >= min).slice(0, n).map((s) => s.startAt);
+  const max = now.getTime() + BOOKING_HORIZON_DAYS * 86400_000;
+  const slots = await generateSlots({ from: now, days: BOOKING_HORIZON_DAYS + 1 }, exec);
+  return slots.filter((s) => s.status === "open" && s.startAt.getTime() >= min && s.startAt.getTime() <= max).slice(0, n).map((s) => s.startAt);
 }
 
 export async function isSlotOpen(startAt: Date, now = new Date(), exec: Exec = db): Promise<boolean> {
@@ -66,8 +70,7 @@ function need(s: Session) { if (!can(s.role, "booking_manage")) throw new Forbid
 export type RuleInput = { weekday?: number | null; date?: string | null; start: string; end: string; type: "open" | "blocked"; note?: string };
 export async function addAvailabilityRule(s: Session, r: RuleInput) {
   need(s);
-  if ((r.weekday == null) === (r.date == null)) throw new Error("exactly one of weekday or date");
-  if (!/^\d{2}:\d{2}$/.test(r.start) || !/^\d{2}:\d{2}$/.test(r.end) || toMin(r.start) >= toMin(r.end)) throw new Error("invalid time range");
+  const problem = validateRule(r); if (problem) throw new InputError(problem);
   return db.transaction(async (tx) => {
     const [row] = await tx.insert(schema.availability).values({ weekday: r.weekday ?? null, date: r.date ?? null, start: r.start, end: r.end, type: r.type, note: r.note ?? null }).returning();
     await audit(s.username, "availability.add", `availability:${row.id}`, null, { weekday: row.weekday, date: row.date, start: row.start, end: row.end, type: row.type }, tx);

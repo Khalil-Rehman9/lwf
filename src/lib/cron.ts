@@ -2,9 +2,10 @@ import { and, gte, lt, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { runDispatch } from "./dispatcher";
 import { reconcileStale, backfillCalls } from "./calls";
+import { creditCheckIfDue } from "./credits";
 
 export const dispatchJob = () => runDispatch(new Date());
-export const reconcileJob = () => reconcileStale(new Date());
+export const reconcileJob = async () => { const now = new Date(); const r = await reconcileStale(now); return { ...r, credits: await creditCheckIfDue(now) }; };
 export const backfillJob = () => backfillCalls(new Date());
 
 /** Stub: counts bookings that would get a 24h / 1h reminder. It never writes or sends (SMS reminders are Phase 3), so repeated runs are idempotent. */

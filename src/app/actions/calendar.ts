@@ -40,7 +40,7 @@ export async function addRuleAction(fd: FormData): Promise<ActionResult> {
     const kind = str(fd, "kind"); const type = str(fd, "type") === "blocked" ? "blocked" : "open";
     await addAvailabilityRule(s, kind === "date" ? { date: str(fd, "date"), start: str(fd, "start"), end: str(fd, "end"), type, note: str(fd, "note") || undefined } : { weekday: Number(str(fd, "weekday")), start: str(fd, "start"), end: str(fd, "end"), type, note: str(fd, "note") || undefined });
     return { message: "Rule added." };
-  }, { exposeMessage: true });
+  });
 }
 export async function removeRuleAction(fd: FormData): Promise<ActionResult> {
   return run(async (s) => { await removeAvailabilityRule(s, str(fd, "id")); return { message: "Rule removed." }; });

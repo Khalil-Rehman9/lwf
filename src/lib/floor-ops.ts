@@ -8,8 +8,9 @@ import { audit } from "./audit";
 import { getSettings, setSetting } from "./settings";
 import { getTwilio } from "./twilio";
 import { InputError } from "./dispatcher";
-import { ACTIVE_STATUSES } from "./calls";
+import { ACTIVE_STATUSES, reconcileCall } from "./calls";
 import { ptParts } from "./time";
+import { holidayRows } from "./holidays";
 import { log } from "./util";
 
 /** Hang up a live call through Twilio (calls(sid).update completed). The status webhook / reconciler then finalizes it as usual. */
@@ -25,6 +26,9 @@ export async function endCall(s: Session, callId: string) {
   }
   await db.update(schema.call).set({ endedBy: "operator", updatedAt: new Date() }).where(and(eq(schema.call.id, callId), inArray(schema.call.status, ACTIVE_STATUSES)));
   await audit(s.username, "call.end", `call:${callId}`, { status: c.status }, { requested: "completed" });
+  // Ask the providers once right now instead of waiting for the stale threshold and the next reconcile run.
+  const [fresh] = await db.select().from(schema.call).where(eq(schema.call.id, callId));
+  if (fresh && ACTIVE_STATUSES.includes(fresh.status)) await reconcileCall(fresh).catch((e) => log("call.end_reconcile_failed", { callId, err: (e as Error).message.slice(0, 80) }));
   return { ended: true, already: false };
 }
 
@@ -37,12 +41,20 @@ export async function setDialerPaused(s: Session, paused: boolean) {
   return { paused, changed: true };
 }
 
+/** Why a callback time cannot be used (outside calling hours or on a holiday), else null. Shared by the Floor drawer and the agent tool. */
+export async function callbackTimeProblem(at: Date): Promise<string | null> {
+  const st = await getSettings(); const { hour, date } = ptParts(at);
+  if (hour < st.windowStartHour || hour >= st.windowEndHour) return "pick a time inside calling hours";
+  if ((await holidayRows(date, date)).length) return "pick a day that is not a holiday";
+  return null;
+}
+
 /** Callback drawer: set when Reconnect calls the homeowner back. Must be in the future and inside calling hours (PT). */
 export async function scheduleCallback(s: Session, leadId: string, at: Date, now = new Date()) {
   guard(s, "leads_manage");
   if (Number.isNaN(at.getTime()) || at <= now) throw new InputError("pick a time in the future");
-  const st = await getSettings(); const h = ptParts(at).hour;
-  if (h < st.windowStartHour || h >= st.windowEndHour) throw new InputError("pick a time inside calling hours");
+  const problem = await callbackTimeProblem(at);
+  if (problem) throw new InputError(problem);
   return db.transaction(async (tx) => {
     const [l] = await tx.select().from(schema.lead).where(eq(schema.lead.id, leadId)).for("update");
     if (!l) throw new InputError("lead not found");

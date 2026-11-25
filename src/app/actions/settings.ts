@@ -1,5 +1,6 @@
 "use server";
 import { setKillSwitch, setMode, setSmsEnabled, setTenDlcApproved, updateDialerSettings, setTestNumbers, startSeed } from "@/lib/actions-core";
+import { runChecksNow } from "@/lib/credits";
 import { InputError } from "@/lib/dispatcher";
 import { dialFailText } from "@/components/format";
 import { run, str, bool, numOrUndef, variantOf, type ActionResult } from "./_util";
@@ -41,4 +42,9 @@ export async function seedAction(fd: FormData): Promise<ActionResult<{ callId?: 
     if (!r.ok) throw new InputError(dialFailText(r.skipReason));
     return { message: "Seed conversation started.", data: { callId: r.callId } };
   });
+}
+
+/** Health "Run checks now": refreshes the cached ElevenLabs credits before the page re-reads. */
+export async function runChecksAction(): Promise<ActionResult> {
+  return run(async (s) => { await runChecksNow(s); return { message: "Checked." }; });
 }

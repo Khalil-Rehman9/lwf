@@ -50,7 +50,7 @@ export default async function QaPage({ searchParams }: { searchParams: Promise<S
         <details className="group relative">
           <summary className={buttonClass("secondary", "md", "list-none [&::-webkit-details-marker]:hidden")}>{RANGES[range].label}</summary>
           <div className="absolute right-0 z-30 mt-1.5 flex w-[180px] flex-col gap-1 rounded-rc-card border border-rc-border bg-rc-surface p-2 shadow-rc-pop">
-            {(Object.keys(RANGES) as RangeKey[]).map((k) => <Link key={k} href={k === "7d" ? "/qa" : `/qa?range=${k}`} className={`rounded-[6px] px-2.5 py-1.5 text-[13px] no-underline hover:bg-rc-canvas ${k === range ? "font-semibold text-rc-text" : "text-rc-text-2"}`}>{RANGES[k].label}</Link>)}
+            {(Object.keys(RANGES) as RangeKey[]).map((k) => <Link key={k} href={k === "7d" ? "/qa" : `/qa?range=${k}`} className={`rounded-[6px] px-2.5 py-1.5 text-[13px] no-underline hover:bg-rc-canvas max-md:flex max-md:min-h-11 max-md:items-center ${k === range ? "font-semibold text-rc-text" : "text-rc-text-2"}`}>{RANGES[k].label}</Link>)}
           </div>
         </details>
         <Link href="/calls?qa=fail" className={buttonClass("secondary", "md")}>Failed calls in Calls<ChevronRight aria-hidden="true" /></Link>
@@ -76,7 +76,7 @@ export default async function QaPage({ searchParams }: { searchParams: Promise<S
         <section className="min-w-0 overflow-hidden rounded-rc-card border border-rc-border bg-rc-surface">
           <header className="border-b border-rc-border px-4 py-3"><h2 className="m-0 text-base font-semibold">By script and agent version</h2></header>
           <DataTable label="Pass rate by script and agent version" className="rounded-none border-0">
-            <thead><tr><Th>Script</Th><Th>Version</Th><Th>Calls</Th>{QA_KEYS.map((k) => <Th key={k}>{QA_LABELS[k]}</Th>)}</tr></thead>
+            <thead><tr><Th>Script</Th><Th>Version</Th><Th>Calls</Th>{QA_KEYS.map((k) => <Th key={k} className="!whitespace-normal">{QA_LABELS[k]}</Th>)}</tr></thead>
             <tbody>
               {d.groups.length === 0 && <EmptyRow cols={7}>No graded calls in this range. Results appear after calls finish.</EmptyRow>}
               {d.groups.map((g) => (
@@ -101,7 +101,7 @@ export default async function QaPage({ searchParams }: { searchParams: Promise<S
       <section className="min-w-0 overflow-hidden rounded-rc-card border border-rc-border bg-rc-surface">
         <header className="flex items-center gap-2 border-b border-rc-border px-4 py-3">
           <h2 className="m-0 text-base font-semibold">Failing calls</h2><span className="rc-num flex-1 text-sm font-semibold text-rc-danger-text">{d.failures.length}</span>
-          <Link href="/calls?qa=fail" className="text-[13px] text-rc-info-text underline">See all in Calls</Link>
+          <Link href="/calls?qa=fail" className="inline-flex text-[13px] text-rc-info-text underline max-md:min-h-11 max-md:items-center">See all in Calls</Link>
         </header>
         {d.failures.length === 0 ? <p className="m-0 px-4 py-8 text-center text-sm text-rc-muted">No failing calls in this range.</p> : (
           <ul className="m-0 list-none divide-y divide-rc-border-soft p-0">
