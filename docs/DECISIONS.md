@@ -38,3 +38,12 @@
     - "Keep me signed in" (default on) = 12 h cookie; off = browser-session cookie. The JWT still expires after 12 h.
     - The illustration's booking toast is static copy with no names; nothing from the DB is shown before sign-in.
     - Two columns from 1100 px (where the handoff's flex-wrap stacks); below that a short dark band with logo + headline, no illustration.
+23. **Reconnect redesign, phase 4 (Calls + Call detail):**
+    - Calls URL params follow the handoff: `outcome, source, script, qa=fail, q, page, panel/id`. Date: `range=today|7d|30d|all` (default 7 days) or `from`/`to` (PT days). Old `variant=`/`qaFail=1` links still work. Mode and Seeded filters removed; seeded demo calls stay hidden.
+    - Search matches homeowner name, city, or 4+ digits of the lead's number (server side; numbers stay masked in the UI).
+    - "Next step" is computed on read (`src/lib/next-step.ts`). The lead's current plan (next call time, status) is shown only on that lead's latest call; older calls get a generic line.
+    - Phones (< 900 px): no side panel; a row opens Call detail.
+    - Call detail second menu = latest call per homeowner, last 7 days + live calls. Needs you = booking to confirm, call back due, or a failed QA check. Rendered through the `@second` parallel route in the app layout (hidden under 1100 px; collapse saved per screen).
+    - Move booking (Call detail) offers open slots for the next 14 days. Re-fetch recording moved to the ⋯ menu.
+    - Drawers render in a portal on `<body>` (the page-rise animation otherwise traps `position: fixed` inside the main panel).
+    - Failed login: throttle check and password check run in parallel; one query checks both limits and one insert records the failure (was 2 queries + 2 locked transactions).

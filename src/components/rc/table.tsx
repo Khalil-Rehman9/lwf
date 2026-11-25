@@ -33,8 +33,8 @@ export function Tr({ children, selected, href, className = "" }: { children: Rea
   );
 }
 /** Link that stretches over its whole row (put it in the first cell of a `Tr` with `href`). */
-export function RowLink({ href, children, className = "" }: { href: string; children: ReactNode; className?: string }) {
-  return <Link href={href} scroll={false} className={`text-rc-text no-underline after:absolute after:inset-0 after:content-[''] hover:text-rc-text hover:no-underline focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-rc-ink ${className}`}>{children}</Link>;
+export function RowLink({ href, children, className = "", scroll = false }: { href: string; children: ReactNode; className?: string; scroll?: boolean }) {
+  return <Link href={href} scroll={scroll} className={`text-rc-text no-underline after:absolute after:inset-0 after:content-[''] hover:text-rc-text hover:no-underline focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-rc-ink ${className}`}>{children}</Link>;
 }
 /** Two-line cell: primary text + muted meta (name + city, time + day). */
 export const Stack = ({ top, bottom, mono }: { top: ReactNode; bottom?: ReactNode; mono?: boolean }) => (

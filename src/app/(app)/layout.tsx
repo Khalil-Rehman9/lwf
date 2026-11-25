@@ -8,7 +8,7 @@ import type { NavGroup } from "@/components/shell/nav-config";
 
 export const dynamic = "force-dynamic";
 
-export default async function AppLayout({ children }: { children: React.ReactNode }) {
+export default async function AppLayout({ children, second }: { children: React.ReactNode; second: React.ReactNode }) {
   const s = await getSession();
   if (!s) redirect("/login");
   // The pages show their own load errors; the shell falls back to no counts and a safe TEST state.
@@ -46,7 +46,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <div className="flex min-h-screen bg-rc-canvas max-md:flex-col">
       <Sidebar groups={groups} footer={footer} username={s.username} role={s.role} />
-      <main className="flex min-w-0 flex-1 p-2 md:pl-0">
+      <main className="flex min-w-0 flex-1 items-start gap-2 p-2 md:pl-0">
+        {second}
         <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-rc-panel border border-rc-border bg-rc-surface">
           <Header state={state} />
           <Banners state={state} />
