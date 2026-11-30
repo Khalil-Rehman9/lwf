@@ -49,6 +49,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
           <h1 className="m-0 text-[28px] font-semibold leading-tight tracking-[-0.01em]">Leads</h1>
           {data && <p className="mb-0 mt-1 text-sm text-rc-muted"><span className="rc-num">{data.counts.all.toLocaleString("en-US")}</span> {data.counts.all === 1 ? "homeowner" : "homeowners"}{filtered ? (data.counts.all === 1 ? " matches" : " match") : " on file"} · <span className="text-rc-success-text"><span className="rc-num">{data.counts.callable.toLocaleString("en-US")}</span> callable</span> · <span className="rc-num">{data.counts.blocked.toLocaleString("en-US")}</span> blocked · numbers are masked, each reveal is logged</p>}
         </div>
+        <div id="leads-bulk-slot" className="flex max-w-full empty:hidden" />
         {manage && <ButtonLink href={openPanelHref(PATH, sp, "upload")} variant="primary" scroll={false} icon={<Upload aria-hidden="true" />}>Upload leads</ButtonLink>}
       </div>
 
