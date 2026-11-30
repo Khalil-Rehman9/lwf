@@ -21,7 +21,15 @@ const pace = (fd: FormData) => ({ maxLines: optInt(fd, "maxLines"), maxPerMinute
 async function bulkIds(s: Session, fd: FormData): Promise<string[] | undefined> {
   if (fd.has("leadQuery")) {
     const q = new URLSearchParams(str(fd, "leadQuery"));
-    const r = await leadIdsForFilters(s, leadFiltersFromParams((k) => q.get(k) ?? ""), MAX_BULK + 1);
+    const f = leadFiltersFromParams((k) => q.get(k) ?? "");
+    if (fd.has("leadLimit")) { // "Call next N": the first N callable leads in the table order
+      const n = Number(str(fd, "leadLimit"));
+      if (!Number.isInteger(n) || n < 1 || n > MAX_BULK) throw new InputError(`Pick between 1 and ${MAX_BULK.toLocaleString("en-US")} leads.`);
+      const r = await leadIdsForFilters(s, { ...f, tab: "callable" }, n);
+      if (r.ids.length === 0) throw new InputError("No callable leads match these filters.");
+      return r.ids;
+    }
+    const r = await leadIdsForFilters(s, f, MAX_BULK + 1);
     if (r.total > MAX_BULK) throw new InputError(`That filter matches ${r.total.toLocaleString("en-US")} leads. Narrow it to ${MAX_BULK.toLocaleString("en-US")} or fewer.`);
     if (r.ids.length === 0) throw new InputError("No leads match these filters.");
     return r.ids;

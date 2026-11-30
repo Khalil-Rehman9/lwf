@@ -4,7 +4,7 @@ import Link from "next/link";
 import { createContext, useContext, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { Ban, ChevronDown, Loader2, Phone, PhoneOutgoing, X } from "lucide-react";
+import { Ban, ChevronDown, Loader2, Phone, PhoneOutgoing } from "lucide-react";
 import { BulkCallModal, type BulkPick } from "@/app/(app)/campaigns/_components/new-campaign";
 import { buttonClass } from "@/components/rc/button";
 import { Switch } from "@/components/rc/switch";
@@ -111,7 +111,7 @@ export function CallMenu({ leadId, mode, testNumbers, disabledReason, size = "sm
 type Sel = { ids: Set<string>; toggle: (id: string) => void; setMany: (ids: string[], on: boolean) => void; clear: () => void };
 const SelCtx = createContext<Sel | null>(null);
 /** Bulk call needs: this page's ids (to offer "all matching"), how many leads match the filters, the Leads URL filters, and the system line limit. */
-export type BulkCallCtx = { pageIds: string[]; total: number; query: string; systemLines: number };
+export type BulkCallCtx = { pageIds: string[]; total: number; callable: number; query: string; systemLines: number };
 const MAX_BULK = 2000;
 export function Selection({ children, canSuppress, canDnc, bulkCall = null }: { children: ReactNode; canSuppress: boolean; canDnc: boolean; bulkCall?: BulkCallCtx | null }) {
   const [ids, setIds] = useState<Set<string>>(new Set());
@@ -134,40 +134,63 @@ export function AllCheck({ ids }: { ids: string[] }) {
 function BulkBar({ canSuppress, canDnc, bulkCall }: { canSuppress: boolean; canDnc: boolean; bulkCall: BulkCallCtx | null }) {
   const s = useContext(SelCtx)!; const [pending, start] = useTransition(); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null); const router = useRouter();
   const [all, setAll] = useState(false); const [pick, setPick] = useState<BulkPick | null>(null);
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [slot, setSlot] = useState<HTMLElement | null>(null); const [custom, setCustom] = useState("");
   useEffect(() => { setSlot(document.getElementById(BULK_SLOT_ID)); }, []);
   const n = s.ids.size;
   const pageAll = !!bulkCall && bulkCall.pageIds.length > 0 && bulkCall.pageIds.every((i) => s.ids.has(i));
   useEffect(() => { if (n > 0) setMsg(null); if (!pageAll) setAll(false); }, [n, pageAll]);
   if (pick && bulkCall) return <BulkCallModal pick={pick} systemLines={bulkCall.systemLines} onClose={() => setPick(null)} />;
-  if (n === 0 && !msg) return null;
-  const canAll = !!bulkCall && pageAll && bulkCall.total > n;
-  const callCount = all && bulkCall ? bulkCall.total : n;
+  if (n === 0 && !msg && !bulkCall && !canSuppress && !canDnc) return null;
+  const total = bulkCall?.total ?? 0;
+  const canAll = !!bulkCall && pageAll && total > n;
+  // Nothing selected: Call one by one acts on every lead matching the filters.
+  const allMode = all || (n === 0 && !!bulkCall);
+  const callCount = allMode ? total : n;
   const tooMany = callCount > MAX_BULK;
   const go = (op: "suppress" | "dnc", confirmText: string) => {
     if (!window.confirm(confirmText)) return;
     const fd = new FormData(); fd.set("op", op); fd.set("ids", [...s.ids].join(","));
     start(async () => { const r = await bulkLeadsAction(fd); setMsg(r.ok ? { ok: true, text: r.message ?? "Done." } : { ok: false, text: r.error }); if (r.ok) { s.clear(); router.refresh(); } });
   };
+  const perLead = n > 0 && !all; // Suppress / DNC act on picked rows only
+  const label = n === 0 ? (msg ? null : <span className="text-rc-muted">No leads selected · <span className="rc-num">{total.toLocaleString("en-US")}</span> match</span>)
+    : all ? <span className="font-medium">All <span className="rc-num">{total.toLocaleString("en-US")}</span> matching</span> : <span className="font-medium"><span className="rc-num">{n}</span> selected</span>;
+  const callable = bulkCall?.callable ?? 0;
+  const quick = (k: number) => { if (bulkCall && k >= 1) setPick({ query: bulkCall.query, limit: Math.min(k, MAX_BULK), count: Math.min(k, MAX_BULK, callable) }); };
+  const customN = Number(custom); const customOk = Number.isInteger(customN) && customN >= 1 && customN <= MAX_BULK;
+  const chip = "inline-flex h-7 items-center rounded-full border border-rc-border bg-rc-surface px-2.5 text-xs font-medium hover:bg-rc-canvas disabled:opacity-40 disabled:pointer-events-none";
+  // Nothing ticked: quick picks call the next N callable leads in the table order, no ticking needed.
+  const quickRow = bulkCall && n === 0 && callable > 0 ? (
+    <div className="flex flex-wrap items-center gap-1.5 text-[13px]" role="group" aria-label="Call the next leads">
+      <span className="text-rc-text-2">Call next</span>
+      {[50, 100, 200].filter((k) => k < callable).map((k) => <button key={k} type="button" disabled={pending} onClick={() => quick(k)} className={chip}><span className="rc-num">{k}</span></button>)}
+      <form onSubmit={(e) => { e.preventDefault(); if (customOk) quick(customN); }} className="inline-flex items-center gap-1">
+        <input type="number" inputMode="numeric" min={1} max={MAX_BULK} value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Other" aria-label="Number of leads to call" className="h-7 w-[72px] rounded-full border border-rc-border bg-rc-surface px-2.5 text-xs outline-none focus:ring-2 focus:ring-rc-ink" />
+        <button type="submit" disabled={pending || !customOk} className={chip}>Go</button>
+      </form>
+      <span className="text-xs text-rc-muted">of <span className="rc-num">{callable.toLocaleString("en-US")}</span> callable</span>
+    </div>
+  ) : null;
+  const link = "text-[13px] text-rc-text-2 underline-offset-2 hover:text-rc-text hover:underline";
   const bar = (
-    <div role="region" aria-label="Bulk actions" className="flex w-fit max-w-full flex-wrap items-center gap-2 rounded-[18px] bg-rc-ink py-1.5 pl-4 pr-1.5 sm:rounded-full text-[13px] text-rc-on-ink animate-[rc-fade_.2s_var(--rc-ease-enter)_both]">
-      {n > 0 ? <span className="rc-num">{all && bulkCall ? `All ${bulkCall.total.toLocaleString("en-US")} matching` : `${n} selected`}</span> : <span role={msg?.ok ? "status" : "alert"} className={msg?.ok ? "text-[#9EDBB5]" : "text-[#F2A7A2]"}>{msg?.text}</span>}
-      {n > 0 && <>
-        {canAll && (all
-          ? <button type="button" onClick={() => setAll(false)} className="h-[30px] rounded-full px-2 text-white/80 underline-offset-2 hover:underline">Only this page</button>
-          : <button type="button" onClick={() => setAll(true)} className="h-[30px] rounded-full px-2 underline-offset-2 hover:underline">Select all <span className="rc-num">{bulkCall!.total.toLocaleString("en-US")}</span> matching</button>)}
-        {bulkCall && <button type="button" disabled={pending || tooMany} title={tooMany ? `Call one by one takes ${MAX_BULK.toLocaleString("en-US")} leads at most. Narrow the filters.` : undefined}
-          onClick={() => setPick(all ? { query: bulkCall.query, count: bulkCall.total } : { ids: [...s.ids], count: n })}
-          className="inline-flex h-[30px] items-center gap-1.5 rounded-full bg-white px-3 font-medium text-rc-ink hover:bg-white/90 disabled:opacity-50"><PhoneOutgoing className="size-3.5" aria-hidden="true" />Call one by one{all ? <span className="rc-num">{callCount.toLocaleString("en-US")}</span> : null}</button>}
-        {!all && canSuppress && <button type="button" disabled={pending} onClick={() => go("suppress", `Suppress ${n} lead${n === 1 ? "" : "s"}? Campaigns will skip them until the flag is cleared.`)} className="h-[30px] rounded-full bg-white/10 px-3 font-medium hover:bg-white/20">Suppress</button>}
-        {!all && canDnc && <button type="button" disabled={pending} onClick={() => go("dnc", `Add ${n} number${n === 1 ? "" : "s"} to Do not call? Reconnect will never call or text them again. Only an admin can remove them.`)} className="inline-flex h-[30px] items-center gap-1.5 rounded-full bg-white/10 px-3 font-medium text-[#F2A7A2] hover:bg-white/20"><Ban className="size-3.5" aria-hidden="true" />Add to DNC</button>}
-        {pending && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-      </>}
-      <button type="button" aria-label={n > 0 ? "Clear selection" : "Dismiss"} onClick={() => { s.clear(); setMsg(null); }} className="flex size-[30px] items-center justify-center rounded-full hover:bg-white/15"><X className="size-4" aria-hidden="true" /></button>
+    <div role="region" aria-label="Lead actions" className="flex max-w-full flex-wrap items-center gap-2 rounded-rc-control border border-rc-border bg-rc-surface py-1 pl-3 pr-1 text-[13px]">
+      {label}
+      {msg && <span role={msg.ok ? "status" : "alert"} className={msg.ok ? "text-rc-success-text" : "text-rc-danger-text"}>{msg.text}</span>}
+      {canAll && (all ? <button type="button" onClick={() => setAll(false)} className={link}>Only this page</button>
+        : <button type="button" onClick={() => setAll(true)} className={link}>Select all <span className="rc-num">{total.toLocaleString("en-US")}</span> matching</button>)}
+      {n > 0 && <button type="button" onClick={() => { s.clear(); setMsg(null); setAll(false); }} className={link}>Clear</button>}
+      <span className="hidden h-5 w-px bg-rc-border sm:block" aria-hidden="true" />
+      {canSuppress && <button type="button" disabled={pending || !perLead} title={perLead ? undefined : "Select leads on this page first"} onClick={() => go("suppress", `Suppress ${n} lead${n === 1 ? "" : "s"}? Campaigns will skip them until the flag is cleared.`)} className={buttonClass("ghost", "sm")}>Suppress</button>}
+      {canDnc && <button type="button" disabled={pending || !perLead} title={perLead ? undefined : "Select leads on this page first"} onClick={() => go("dnc", `Add ${n} number${n === 1 ? "" : "s"} to Do not call? Reconnect will never call or text them again. Only an admin can remove them.`)} className={buttonClass("ghost", "sm", "text-rc-danger-text")}><Ban aria-hidden="true" />Add to DNC</button>}
+      {pending && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
+      {bulkCall && <button type="button" disabled={pending || tooMany || callCount === 0} title={tooMany ? `Call one by one takes ${MAX_BULK.toLocaleString("en-US")} leads at most. Narrow the filters.` : n === 0 ? "Calls every lead that matches the filters, one after another" : undefined}
+        onClick={() => setPick(allMode ? { query: bulkCall.query, count: total } : { ids: [...s.ids], count: n })}
+        className={buttonClass("primary", "sm")}><PhoneOutgoing aria-hidden="true" />Call one by one<span className="rc-num opacity-80">{callCount.toLocaleString("en-US")}</span></button>}
     </div>
   );
   // Shown in the page header (next to Upload leads) when the page gives a slot; inline under the table otherwise.
-  return slot ? createPortal(bar, slot) : <div className="mt-3 flex justify-center">{bar}</div>;
+  const both = <div className="flex max-w-full flex-col items-end gap-1.5">{bar}{quickRow}</div>;
+  return slot ? createPortal(both, slot) : <div className="mt-3 flex justify-center">{both}</div>;
 }
 /** Where the Leads page wants the bulk bar: an element with this id in its header. */
 const BULK_SLOT_ID = "leads-bulk-slot"; // same id as the slot in leads/page.tsx
