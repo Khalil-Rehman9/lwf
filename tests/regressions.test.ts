@@ -75,7 +75,7 @@ describe("recording notice and greeting", () => {
       expect(prompt).toMatch(/may be recorded/); expect(findBannedWord(prompt.replace(/^- Banned phrases.*$/m, "") + firstMessage)).toBeNull();
       const vars = buildDynamicVariables({ ownerNames: "Family Trust", city: "Calabasas", variant: v, slots: [], callbackNumber: "+18185550100", isTest: false });
       const spoken = firstMessage.replace(/\{\{(\w+)\}\}/g, (_, k) => String(vars[k]));
-      expect(spoken).toMatch(/^Hi there, this is Reconnect/); expect(spoken).not.toMatch(/Hi ,/);
+      expect(spoken).toMatch(/^Hi there! This is Reconnect/); expect(spoken).not.toMatch(/Hi ,/);
       const qa = runQa([{ role: "agent", message: spoken }]); expect(qa?.identified_as_ai.pass).toBe(true); expect(qa?.banned_words_absent.pass).toBe(true);
     }
   });
@@ -122,7 +122,7 @@ describe("agents:sync configures analysis and the post-call webhook", () => {
   it("scripts: Reconnect name, no Alex, one goodbye then end_call; custom tool renamed to log_call_end", () => {
     for (const v of ["A", "B"] as const) {
       const { firstMessage, prompt } = loadScript(v);
-      expect(firstMessage).toMatch(/this is Reconnect, an AI assistant/); expect(firstMessage + prompt).not.toMatch(/Alex/);
+      expect(firstMessage).toMatch(/This is Reconnect, an AI assistant/); expect(firstMessage + prompt).not.toMatch(/Alex/);
       expect(prompt).toContain("Never say goodbye twice"); expect(prompt).toContain("log_call_end and end_call");
       expect(toolSpecs(v, "s").map((t) => t.name)).toContain("log_call_end"); expect(toolSpecs(v, "s").map((t) => t.name)).not.toContain("end_call");
     }
