@@ -53,9 +53,9 @@ export const FEMALE_VOICES = {
   alice: "Xb7hH8MSUJpSbSDYk0k2", // British, clear, friendly
   lily: "pFZP5JQG7iQjIQuC4Bku", // British, velvety, warm
 } as const;
-/** Default agent voice: Sarah. */
-export const AGENT_VOICE_ID = FEMALE_VOICES.sarah;
-/** Name from FEMALE_VOICES (any case) or a raw voice_id; empty = Sarah. */
+/** Default agent voice: Bella (chosen after phone test calls, 2026-12-01). */
+export const AGENT_VOICE_ID = FEMALE_VOICES.bella;
+/** Name from FEMALE_VOICES (any case) or a raw voice_id; empty = Bella. */
 export function resolveVoiceId(value: string | null | undefined): string {
   const v = value?.trim();
   if (!v) return AGENT_VOICE_ID;
