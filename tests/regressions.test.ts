@@ -75,7 +75,7 @@ describe("recording notice and greeting", () => {
       expect(prompt).toMatch(/may be recorded/); expect(findBannedWord(prompt.replace(/^- Banned phrases.*$/m, "") + firstMessage)).toBeNull();
       const vars = buildDynamicVariables({ ownerNames: "Family Trust", city: "Calabasas", variant: v, slots: [], callbackNumber: "+18185550100", isTest: false });
       const spoken = firstMessage.replace(/\{\{(\w+)\}\}/g, (_, k) => String(vars[k]));
-      expect(spoken).toMatch(/^Hi there! This is Jessica, an AI assistant for /); expect(spoken).not.toMatch(/Hi ,/);
+      expect(spoken).toMatch(/^Hello there\.\.\. This is Jessica, an AI assistant for /); expect(spoken).not.toMatch(/Hi ,/);
       const qa = runQa([{ role: "agent", message: spoken }]); expect(qa?.identified_as_ai.pass).toBe(true); expect(qa?.banned_words_absent.pass).toBe(true);
     }
   });

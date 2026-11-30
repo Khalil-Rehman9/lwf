@@ -42,6 +42,15 @@ describe("capture_mobile_number", () => {
     await db.insert(schema.dnc).values({ phoneE164: "+18185550988", reason: "manual" });
     expect((await T("capture_mobile_number", c.elevenConversationId!, { number: "818 555 0988" })).body).toMatchObject({ ok: false, error: "do_not_contact" });
   });
+  it("number \"called\" saves the number being called with no read-out; refuses a landline", async () => {
+    const lead = await mkLead(); const c = await mkCall(lead);
+    const r = await T("capture_mobile_number", c.elevenConversationId!, { number: "called" });
+    expect(r.body).toMatchObject({ ok: true, usedCalledNumber: true }); expect(JSON.stringify(r.body)).not.toContain(lead.phoneE164);
+    expect((await leadOf(lead.id)).mobileCaptured).toBe(lead.phoneE164);
+    const land = await mkLead({ phoneType: "landline" }); const c2 = await mkCall(land);
+    expect((await T("capture_mobile_number", c2.elevenConversationId!, { number: "called" })).body).toMatchObject({ ok: false, error: "not_mobile" });
+    expect((await leadOf(land.id)).mobileCaptured).toBeFalsy();
+  });
 });
 
 describe("capture_mobile_number refuses anything that is not exactly 10 US digits, with a message that helps Alex ask again", () => {

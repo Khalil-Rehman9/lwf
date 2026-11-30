@@ -14,7 +14,7 @@ export function toolEvent(t: RawTool, answeredAt: string | null, smsEnabled: boo
   const base = { id: t.id, name: t.name, atSec };
   if (failed) return { ...base, detail: `failed${typeof r.error === "string" ? ` · ${String(r.error).replace(/_/g, " ")}` : ""}`, tone: "danger" };
   switch (t.name) {
-    case "capture_mobile_number": return { ...base, detail: typeof a.number === "string" ? maskPhone(a.number) : undefined };
+    case "capture_mobile_number": return { ...base, detail: a.number === "called" ? "number called" : typeof a.number === "string" ? maskPhone(a.number) : undefined };
     case "send_sms_summary": {
       const st = typeof r.status === "string" ? r.status : null;
       if (!smsEnabled || st === "queued" || st === "logged_only" || r.held === true) return { ...base, detail: "queued · SMS off", tone: "warning" };

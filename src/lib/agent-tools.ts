@@ -83,8 +83,19 @@ export async function runTool(name: string, body: Record<string, unknown>, now =
   }
 }
 
+/** capture_mobile_number argument meaning "the number we are calling". */
+export const CALLED_NUMBER = "called";
+
 const handlers: { [K in ToolName]: (ctx: Ctx, args: z.infer<(typeof schemas)[K]>) => Promise<Record<string, unknown> & { ok: boolean }> } = {
   async capture_mobile_number({ call, lead }, { number }) {
+    // number "called": the homeowner agreed to use the number we are calling, so no read-out.
+    if (number.trim().toLowerCase() === CALLED_NUMBER) {
+      if (lead.phoneType === "landline") return { ok: false, error: "not_mobile", message: "The number we called is a landline, so it cannot get texts. Ask for their mobile number instead." };
+      if (await isDnc([lead.phoneE164])) return { ok: false, error: "do_not_contact", message: "We cannot text that number." };
+      await db.update(schema.lead).set({ mobileCaptured: lead.phoneE164 }).where(eq(schema.lead.id, lead.id));
+      void call;
+      return { ok: true, last4: last4(lead.phoneE164), usedCalledNumber: true, message: "Saved the number we are calling. Do not ask them to say or read back the number; just go on." };
+    }
     const e164 = normalizeUsTen(number);
     if (!e164) return { ok: false, error: "invalid_number", message: "That is not a 10 digit US number, so it was not saved. Do not guess or change digits: ask the homeowner to say the whole number again. Only US numbers can be used." };
     if (await isDnc([e164])) return { ok: false, error: "do_not_contact", message: "We cannot text that number." };
