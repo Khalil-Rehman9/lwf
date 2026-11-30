@@ -60,7 +60,7 @@ export default async function AppLayout({ children, second }: { children: React.
         <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-rc-panel border border-rc-border bg-rc-surface">
           <Header state={state} notices={notices} />
           <Banners state={state} />
-          <div className="w-full max-w-[1280px] p-5">{children}</div>
+          <div className="w-full p-5">{children}</div>
         </div>
       </main>
     </div>

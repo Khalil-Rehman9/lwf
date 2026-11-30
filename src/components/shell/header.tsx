@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { formatInTimeZone } from "date-fns-tz";
-import { ChevronRight, Bell, OctagonX, MessageSquareOff, TriangleAlert } from "lucide-react";
+import { ChevronRight, Bell, OctagonX, MessageSquareOff, TriangleAlert, X } from "lucide-react";
 import { crumbsFor } from "./nav-config";
 import type { Notice } from "@/lib/notifications";
 
@@ -94,9 +94,15 @@ function NotificationBell({ notices }: { notices: Notice[] }) {
 }
 
 /** Kill-switch banner (every screen) and SMS-off banner (not on Floor or Calls, where the status row shows it). */
+const SMS_HIDE_KEY = "rc-sms-banner-hidden";
 export function Banners({ state }: { state: ShellState }) {
   const path = usePathname();
-  const smsHere = !state.smsEnabled && !(path === "/" || path === "/calls" || path.startsWith("/calls/"));
+  // The SMS banner can be hidden per browser. It comes back when more texts are held than when it was hidden; the bell keeps the held count either way.
+  const [smsHiddenAt, setSmsHiddenAt] = useState<number | null | undefined>(undefined);
+  useEffect(() => { try { const v = localStorage.getItem(SMS_HIDE_KEY); setSmsHiddenAt(v === null ? null : Number(v)); } catch { setSmsHiddenAt(null); } }, []);
+  const hideSms = () => { setSmsHiddenAt(state.smsHeld); try { localStorage.setItem(SMS_HIDE_KEY, String(state.smsHeld)); } catch { /* private mode: hidden until reload */ } };
+  const smsDismissed = smsHiddenAt === undefined || (smsHiddenAt !== null && state.smsHeld <= smsHiddenAt);
+  const smsHere = !state.smsEnabled && !smsDismissed && !(path === "/" || path === "/calls" || path.startsWith("/calls/"));
   return (
     <>
       {state.killSwitch && (
@@ -118,6 +124,8 @@ export function Banners({ state }: { state: ShellState }) {
           <MessageSquareOff {...ic} /><strong className="font-semibold">SMS sending is off.</strong>
           <span>10DLC registration pending · texts Reconnect promises are queued, not sent.</span>
           <Link href="/settings#set-safety" className="ml-auto inline-flex font-medium text-rc-warning-strong hover:text-rc-warning-strong max-md:min-h-11 max-md:items-center">Review queue ({state.smsHeld})</Link>
+          <button type="button" onClick={hideSms} aria-label="Hide SMS notice" title="Hide"
+            className="-mr-1.5 flex h-7 w-7 items-center justify-center rounded-rc-control text-rc-warning-strong hover:bg-black/5 max-md:h-11 max-md:w-11"><X size={14} strokeWidth={1.75} aria-hidden /></button>
         </div>
       )}
     </>
