@@ -21,14 +21,14 @@ export function NewCampaignModal({ cities, systemLines }: { cities: { city: stri
 function NewCampaignPanel(p: { cities: { city: string; n: number }[]; systemLines: number }) { const close = useClosePanel(); return <Steps {...p} onClose={close} />; }
 
 export function BulkCallModal({ pick, systemLines, onClose }: { pick: BulkPick; systemLines: number; onClose: () => void }) {
-  return <Modal title="Bulk call" sub={`${pick.count.toLocaleString("en-US")} lead${pick.count === 1 ? "" : "s"}, called one after another at the pace you set.`} width={900} onClose={onClose}><Steps cities={[]} bulk={pick} systemLines={systemLines} onClose={onClose} /></Modal>;
+  return <Modal title="Call one by one" sub={`${pick.count.toLocaleString("en-US")} lead${pick.count === 1 ? "" : "s"}, called one after another at the pace you set.`} width={900} onClose={onClose}><Steps cities={[]} bulk={pick} systemLines={systemLines} onClose={onClose} /></Modal>;
 }
 const today = () => new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric" }).format(new Date());
 const paceText = (lines: string, perMin: string, sys: number) => `${lines ? `${Math.min(Number(lines), sys)} line${Number(lines) === 1 ? "" : "s"}` : `all ${sys} line${sys === 1 ? "" : "s"}`} · ${perMin ? `up to ${perMin} new call${perMin === "1" ? "" : "s"}/min` : "no per-minute limit"}`;
 
 function Steps({ cities, bulk, systemLines, onClose }: { cities: { city: string; n: number }[]; bulk?: BulkPick; systemLines: number; onClose: () => void }) {
   const router = useRouter(); const close = onClose;
-  const [f, setF] = useState<Form>({ name: bulk ? `Bulk call · ${today()}` : "", zips: [], cities: [], mode: "AB_alternate", tries: 3, cellOnly: true, excludeDnm: !bulk, start: !!bulk, maxLines: "", maxPerMinute: "" });
+  const [f, setF] = useState<Form>({ name: bulk ? `Call list · ${today()}` : "", zips: [], cities: [], mode: "AB_alternate", tries: 3, cellOnly: true, excludeDnm: !bulk, start: !!bulk, maxLines: "", maxPerMinute: "" });
   const [zip, setZip] = useState(""); const [step, setStep] = useState<1 | 2>(1);
   const [prev, setPrev] = useState<(PreviewData & { dnm: number }) | null>(null); const [err, setErr] = useState<string | null>(null);
   const [pending, start] = useTransition();

@@ -41,7 +41,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
         <p role="status" className="m-0 flex items-center gap-2 rounded-rc-card border border-dashed border-rc-warning bg-rc-warning-tint px-4 py-2.5 text-[13px] text-rc-warning-strong"><TriangleAlert className="size-4" aria-hidden="true" />Dialer is off. Campaigns are paused until it’s turned on in Settings.</p>
       )}
       {cap && <CapacityPanel v={cap} now={now} />}
-      {manage && <p className="m-0 text-[13px] text-rc-muted">To call hand-picked leads one after another, select them on <Link href="/leads" className="underline">Leads</Link> and choose <span className="font-medium text-rc-text-2">Bulk call</span>.</p>}
+      {manage && <p className="m-0 text-[13px] text-rc-muted">To call hand-picked leads one after another, select them on <Link href="/leads" className="underline">Leads</Link> and choose <span className="font-medium text-rc-text-2">Call one by one</span>.</p>}
       {!data ? (
         <div role="alert" className="rounded-rc-card border border-rc-danger-tint bg-rc-danger-tint px-4 py-3 text-sm text-rc-danger-strong">Could not load campaigns. Refresh the page.</div>
       ) : data.cards.length === 0 ? (

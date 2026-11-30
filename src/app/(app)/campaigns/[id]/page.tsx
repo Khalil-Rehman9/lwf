@@ -43,7 +43,7 @@ export default async function CampaignDetailPage({ params, searchParams }: { par
             <div className="flex flex-wrap items-center gap-2.5"><h1 className="m-0 text-[28px] font-semibold leading-tight tracking-[-0.01em]">{c.name}</h1><CampaignStatus display={c.display} /></div>
             <p className="rc-num m-0 mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-rc-muted">
               <span>{variantLabel(c.variantMode)}</span><span>{tries(c.maxAttempts)} per lead · cooldown from Settings</span>{c.cellOnly && <span>Cell only</span>}
-              {c.kind === "selection" ? <span>Picked leads (Bulk call)</span> : <span>{c.zips.length ? `ZIP ${c.zips.join(", ")}` : ""}{c.zips.length && c.cities.length ? " · " : ""}{c.cities.length ? c.cities.join(", ") : c.zips.length ? "" : "All areas"}</span>}
+              {c.kind === "selection" ? <span>Picked on Leads</span> : <span>{c.zips.length ? `ZIP ${c.zips.join(", ")}` : ""}{c.zips.length && c.cities.length ? " · " : ""}{c.cities.length ? c.cities.join(", ") : c.zips.length ? "" : "All areas"}</span>}
             </p>
             <p className="rc-num m-0 mt-1 text-[13px] text-rc-muted">{c.startedAt ? `Started ${formatInTimeZone(new Date(c.startedAt), PT, "MMM d")} by ${c.startedBy}` : `Created ${formatInTimeZone(new Date(c.createdAt), PT, "MMM d")}${c.createdBy ? ` by ${c.createdBy}` : ""} · not started`}{c.pausedAt && c.status === "paused" ? ` · paused ${formatInTimeZone(new Date(c.pausedAt), PT, "MMM d")} by ${c.pausedBy}` : ""}{c.stoppedAt && c.status === "stopped" ? ` · stopped ${formatInTimeZone(new Date(c.stoppedAt), PT, "MMM d")} by ${c.stoppedBy}` : ""}</p>
           </div>
