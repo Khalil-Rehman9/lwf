@@ -20,13 +20,15 @@ export function CampaignStatus({ display }: { display: string }) {
   return <Pill>{display}</Pill>;
 }
 export const variantLabel = (m: string) => (m === "AB_alternate" ? "A/B alternate" : `Variant ${m}`);
+/** "2 lines · 1/min", or null when the campaign has no own pace (uses every system line). */
+export const paceLabel = (c: { maxLines: number | null; maxPerMinute: number | null }) => (c.maxLines == null && c.maxPerMinute == null ? null : [c.maxLines != null ? `${c.maxLines} line${c.maxLines === 1 ? "" : "s"}` : null, c.maxPerMinute != null ? `${c.maxPerMinute}/min` : null].filter(Boolean).join(" · "));
 export const tries = (n: number) => `${n} ${n === 1 ? "try" : "tries"}`;
 
 /** "ZIP 91302 · all cities · 1 try · cell only · created Nov 24 11:08 PM" */
 export function campaignMeta(c: CampaignCard): string {
-  const area = [c.zips.length ? `ZIP ${c.zips.join(", ")}` : null, c.cities.length ? c.cities.join(", ") : c.zips.length ? "all cities" : "all areas"].filter(Boolean).join(" · ");
+  const area = c.kind === "selection" ? "picked leads" : [c.zips.length ? `ZIP ${c.zips.join(", ")}` : null, c.cities.length ? c.cities.join(", ") : c.zips.length ? "all cities" : "all areas"].filter(Boolean).join(" · ");
   const when = c.status === "draft" ? `created ${stamp(c.createdAt)}` : c.status === "paused" && c.pausedAt ? `paused by ${c.pausedBy} ${day(c.pausedAt)}` : c.status === "stopped" && c.stoppedAt ? `stopped by ${c.stoppedBy} ${day(c.stoppedAt)}` : c.startedAt ? `started ${day(c.startedAt)}` : `created ${day(c.createdAt)}`;
-  return [area, tries(c.maxAttempts), c.cellOnly ? "cell only" : null, c.includeDoNotMail ? "includes Do Not Mail" : null, when].filter(Boolean).join(" · ");
+  return [area, tries(c.maxAttempts), paceLabel(c), c.cellOnly ? "cell only" : null, c.includeDoNotMail ? "includes Do Not Mail" : null, when].filter(Boolean).join(" · ");
 }
 
 const HATCH = "repeating-linear-gradient(-45deg,var(--rc-border-strong) 0 2px,transparent 2px 5px)";

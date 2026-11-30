@@ -9,13 +9,18 @@ import { evaluateGates, GATE, PERMANENT_SKIP, type SkipReason } from "./gates";
 import { isDnc, dncSet } from "./dnc";
 import { InputError } from "./dispatcher";
 
+/** Most leads one Bulk call can take (selection or "all matching" on Leads). */
+export const MAX_BULK = 2000;
 export const campaignInput = z.object({
   name: z.string().trim().min(1).max(120), zips: z.array(z.string().regex(/^\d{5}$/)).default([]), cities: z.array(z.string().trim().min(1)).default([]),
   variantMode: z.enum(["A", "B", "AB_alternate"]).default("AB_alternate"), maxAttemptsPerLead: z.number().int().min(1).max(10).default(3),
   cellOnly: z.boolean().default(true), includeDoNotMail: z.boolean().default(false), start: z.boolean().default(false),
+  /** Bulk call from Leads: exactly these leads (ZIP/city filters are ignored). */
+  leadIds: z.array(z.string().min(1).max(64)).max(MAX_BULK).optional(),
+  maxLines: z.number().int().min(1).max(50).nullable().default(null), maxPerMinute: z.number().int().min(1).max(60).nullable().default(null),
 });
 export type CampaignInput = z.input<typeof campaignInput>;
-type Filters = { zips?: string[]; cities?: string[]; includeDoNotMail?: boolean };
+type Filters = { zips?: string[]; cities?: string[]; includeDoNotMail?: boolean; leadIds?: string[] };
 
 function need(s: Session) { if (!can(s.role, "campaign_manage")) throw new ForbiddenError("campaign_manage"); }
 const norm = (a: string[] | undefined) => (a ?? []).map((x) => x.trim().toLowerCase()).filter(Boolean);
@@ -23,9 +28,10 @@ const norm = (a: string[] | undefined) => (a ?? []).map((x) => x.trim().toLowerC
 /** Real leads only (not call-me or seed demo rows), matching the campaign filters. */
 const baseFilter = (f: Filters) => and(dsql`(${schema.lead.sourceFile} is null or ${schema.lead.sourceFile} not in ('call_me','seed'))`, filterRest(f));
 function filterRest(f: Filters) {
-  const zips = f.zips ?? []; const cities = norm(f.cities);
+  const zips = f.leadIds ? [] : f.zips ?? []; const cities = f.leadIds ? [] : norm(f.cities);
   return and(
     notInArray(schema.lead.status, ["booked", "removed"]),
+    f.leadIds ? inArray(schema.lead.id, f.leadIds.length ? f.leadIds : ["-"]) : undefined,
     zips.length ? inArray(schema.lead.zip, zips) : undefined,
     cities.length ? inArray(dsql`lower(${schema.lead.city})`, cities) : undefined,
     f.includeDoNotMail ? undefined : eq(schema.lead.doNotMail, false),
@@ -71,11 +77,13 @@ export async function createCampaign(s: Session, raw: CampaignInput) {
   const i = campaignInput.parse(raw);
   return db.transaction(async (tx) => {
     const [c] = await tx.insert(schema.campaign).values({
-      name: i.name, zips: i.zips, cities: i.cities, variantMode: i.variantMode, maxAttemptsPerLead: i.maxAttemptsPerLead, cellOnly: i.cellOnly, includeDoNotMail: i.includeDoNotMail,
+      name: i.name, zips: i.leadIds ? [] : i.zips, cities: i.leadIds ? [] : i.cities, variantMode: i.variantMode, maxAttemptsPerLead: i.maxAttemptsPerLead, cellOnly: i.cellOnly, includeDoNotMail: i.includeDoNotMail,
+      kind: i.leadIds ? "selection" : "filter", maxLines: i.maxLines, maxPerMinute: i.maxPerMinute,
       status: i.start ? "running" : "draft", createdBy: s.username,
     }).returning();
-    const n = await populate(tx, c.id, { zips: c.zips, cities: c.cities, includeDoNotMail: c.includeDoNotMail, variantMode: c.variantMode, maxAttemptsPerLead: c.maxAttemptsPerLead, cellOnly: c.cellOnly });
-    await audit(s.username, "campaign.create", `campaign:${c.id}`, null, { name: c.name, leads: n, status: c.status }, tx);
+    const n = await populate(tx, c.id, { zips: c.zips, cities: c.cities, includeDoNotMail: c.includeDoNotMail, variantMode: c.variantMode, maxAttemptsPerLead: c.maxAttemptsPerLead, cellOnly: c.cellOnly, leadIds: i.leadIds });
+    if (i.leadIds && n === 0) throw new InputError("none of the selected leads can be added (booked or removed leads are left out)");
+    await audit(s.username, "campaign.create", `campaign:${c.id}`, null, { name: c.name, kind: c.kind, leads: n, status: c.status, maxLines: c.maxLines, maxPerMinute: c.maxPerMinute }, tx);
     return { ...c, leads: n };
   });
 }
@@ -97,7 +105,23 @@ export async function duplicateCampaign(s: Session, id: string) {
   need(s);
   const [c] = await db.select().from(schema.campaign).where(eq(schema.campaign.id, id));
   if (!c) throw new InputError("campaign not found");
-  return createCampaign(s, { name: `${c.name} (copy)`, zips: c.zips, cities: c.cities, variantMode: c.variantMode, maxAttemptsPerLead: c.maxAttemptsPerLead, cellOnly: c.cellOnly, includeDoNotMail: c.includeDoNotMail, start: false });
+  const leadIds = c.kind === "selection" ? (await db.select({ id: schema.campaignLead.leadId }).from(schema.campaignLead).where(eq(schema.campaignLead.campaignId, id))).map((r) => r.id) : undefined;
+  return createCampaign(s, { name: `${c.name} (copy)`.slice(0, 120), zips: c.zips, cities: c.cities, variantMode: c.variantMode, maxAttemptsPerLead: c.maxAttemptsPerLead, cellOnly: c.cellOnly, includeDoNotMail: c.includeDoNotMail, start: false, leadIds, maxLines: c.maxLines, maxPerMinute: c.maxPerMinute });
+}
+
+/** Change a campaign's pace (any status but completed/stopped). Takes effect on the next dispatcher tick. Audited. */
+export const paceInput = z.object({ maxLines: z.number().int().min(1).max(50).nullable(), maxPerMinute: z.number().int().min(1).max(60).nullable() });
+export async function setCampaignPace(s: Session, id: string, raw: z.input<typeof paceInput>) {
+  need(s);
+  const p = paceInput.parse(raw);
+  return db.transaction(async (tx) => {
+    const [prev] = await tx.select().from(schema.campaign).where(eq(schema.campaign.id, id));
+    if (!prev) throw new InputError("campaign not found");
+    if (prev.status === "completed" || prev.status === "stopped") throw new InputError("this campaign has ended");
+    const [c] = await tx.update(schema.campaign).set({ maxLines: p.maxLines, maxPerMinute: p.maxPerMinute }).where(eq(schema.campaign.id, id)).returning();
+    await audit(s.username, "campaign.pace", `campaign:${id}`, { maxLines: prev.maxLines, maxPerMinute: prev.maxPerMinute }, p, tx);
+    return c;
+  });
 }
 
 /** Status as shown to people: a running campaign with the dialer off is "paused_dialer_off". */

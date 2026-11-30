@@ -101,6 +101,7 @@ function card(c: Row, counts: CampaignCounts, skipped: Record<string, number>, h
   return {
     id: c.id, name: c.name, status: c.status, display: displayStatus(c.status, dialerEnabled), zips: c.zips, cities: c.cities, variantMode: c.variantMode, maxAttempts: c.maxAttemptsPerLead,
     cellOnly: c.cellOnly, includeDoNotMail: c.includeDoNotMail, createdAt: c.createdAt.toISOString(), createdBy: c.createdBy, ...hist,
+    kind: c.kind, maxLines: c.maxLines, maxPerMinute: c.maxPerMinute,
     counts, skipped, done, rate: rateText(counts.bookedCalls, counts.calls),
     bar: { booked: counts.bookedLeads, answered: Math.max(0, counts.answeredLeads - counts.bookedLeads), noAnswer: Math.max(0, counts.dialed - counts.answeredLeads), skipped: counts.skipped, total: counts.leads },
   };

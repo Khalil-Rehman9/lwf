@@ -2,12 +2,13 @@ import { and, asc, desc, eq, inArray, isNull, lte, or, sql as dsql } from "drizz
 import { db, schema, isUniqueViolation, type Tx } from "@/db";
 import { getSettings, envFlags, effectiveMode, type Settings } from "./settings";
 import { evaluateGates, PERMANENT_SKIP, type CallSource, type GateResult, type SkipReason } from "./gates";
-import { activeLines, minutesUsedThisMonth, advanceStatus, setOutcome, finalizeCall, ingestConversation, completeCampaignIfDone } from "./calls";
+import { activeLines, campaignLoad, minutesUsedThisMonth, advanceStatus, setOutcome, finalizeCall, ingestConversation, completeCampaignIfDone } from "./calls";
 import { isDnc } from "./dnc";
 import { holidayRows } from "./holidays";
 import { offeredSlots } from "./availability";
 import { getEleven, classifyDialError } from "./elevenlabs";
 import { creditsBlockDialing, noteCreditsRefused } from "./credits";
+import { noteProviderBusy } from "./provider-busy";
 import { buildDynamicVariables } from "@/agents/variables";
 import { can, ForbiddenError } from "./rbac";
 import type { Session } from "./auth";
@@ -133,7 +134,7 @@ export async function dialReserved(r: Extract<Reserved, { ok: true }>, now: Date
     const kind = classifyDialError(e);
     log("call.dial_failed", { callId: call.id, kind, err: (e as Error).message.slice(0, 100) });
     // Provider said 429/5xx: no call was started, so the homeowner loses nothing. Give the attempt back and let the tick stop.
-    if (kind === "refused") { await releaseReservation(r); return { ok: false, skipReason: "provider_unavailable" }; }
+    if (kind === "refused") { await noteProviderBusy(now).catch(() => {}); await releaseReservation(r); return { ok: false, skipReason: "provider_unavailable" }; }
     // Out of credits: nothing was dialed either. Remember it for the banner and Health, give the attempt back and stop the tick.
     if (kind === "quota") { await noteCreditsRefused(now); await releaseReservation(r); return { ok: false, skipReason: "provider_quota" }; }
     // Timeout or cut connection: the provider may have started the call. Keep the row open (holds the line and the lead) so the post-call webhook can adopt it by call_ref; the reconciler closes it as timed_out otherwise.
@@ -225,7 +226,13 @@ export async function startSeed(s: Session, persona: Persona, variant: "A" | "B"
 }
 
 // ---------- cron dispatcher ----------
-export type DispatchResult = { blocked?: SkipReason; candidates: number; dialed: number; skipped: number; free: number };
+export type DispatchResult = { blocked?: SkipReason; candidates: number; dialed: number; skipped: number; free: number; /** pending leads held back this tick by their campaign's pace */ paced?: number };
+/** Campaign pace check (pure): room for one more dial under the campaign's own max lines and max dials per minute. */
+export function paceAllows(c: Pick<CampaignRow, "maxLines" | "maxPerMinute">, used: { lines: number; lastMinute: number }): boolean {
+  if (c.maxLines != null && used.lines >= c.maxLines) return false;
+  if (c.maxPerMinute != null && used.lastMinute >= c.maxPerMinute) return false;
+  return true;
+}
 export async function runDispatch(now = new Date(), opts: { batch?: number } = {}): Promise<DispatchResult> {
   const out: DispatchResult = { candidates: 0, dialed: 0, skipped: 0, free: 0 };
   const settings = await getSettings().catch(() => null);
@@ -265,10 +272,16 @@ export async function runDispatch(now = new Date(), opts: { batch?: number } = {
     if (out.dialed >= out.free) break;
     if (await place({ source: "campaign", leadId: lead.id, variant: pickVariant("AB_alternate", lead.id, lead.attempts), actor: "dispatcher", now, idempotencyKey: `cb:${lead.id}:${lead.nextCallAt!.getTime()}` }, true)) { stop = true; break; }
   }
+  // Campaign pace: a campaign never holds more than its own max lines, nor starts more than its max dials in any 60 s.
+  const load = rows.some((r) => r.campaign.maxLines != null || r.campaign.maxPerMinute != null) ? await campaignLoad(now, settings) : new Map<string, { lines: number; lastMinute: number }>();
   for (const { cl, campaign, lead } of stop ? [] : rows) {
     if (out.dialed >= out.free) break;
+    const used = load.get(campaign.id) ?? { lines: 0, lastMinute: 0 };
+    if (!paceAllows(campaign, used)) { out.paced = (out.paced ?? 0) + 1; continue; }
     const variant = pickVariant(campaign.variantMode, lead.id, cl.attemptNo);
+    const before = out.dialed;
     if (await place({ source: "campaign", leadId: lead.id, variant, actor: "dispatcher", now, campaign, idempotencyKey: `camp:${campaign.id}:${lead.id}:${cl.attemptNo + 1}` })) break;
+    if (out.dialed > before) load.set(campaign.id, { lines: used.lines + 1, lastMinute: used.lastMinute + 1 });
   }
   const running = await db.select({ id: schema.campaign.id }).from(schema.campaign).where(eq(schema.campaign.status, "running"));
   for (const c of running) await completeCampaignIfDone(c.id);

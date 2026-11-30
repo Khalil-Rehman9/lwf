@@ -156,6 +156,12 @@
 - **Save errors:** availability editor uses `role="alert"` when a save fails.
 - **Tap targets, second look (R2):** the notification bell (32 px), the Script A/B radios in Script tests (24 px) and the play button (38 px) were still under 44 px at 390 px; they are now `max-md:` 44 px. Still under 44 px on purpose: selects and text inputs, inline links, calendar slot buttons.
 
+## Call one by one (bulk call) and pace (2026-11-30)
+- "Call one by one" (Leads bulk bar) = a campaign of kind `selection`: leads picked on Leads (or every lead matching the Leads filters), max 2,000. Booked/removed left out; same lead-level gates and preview as ZIP/city campaigns. Duplicate keeps the same leads.
+- Pace per campaign: `max_lines` (lines held at once) and `max_per_minute` (dials started in any 60 s). Null = no own limit. System Max concurrent always caps the total. Dispatcher skips a paced campaign's lead this tick (`paced` count) and moves on, so other campaigns can use free lines. Pace edits are audited and apply on the next tick.
+- Capacity (Campaigns page, campaign detail, Floor "x of y lines"): lines, blockers, minutes and credits left, ElevenLabs plan tier, provider busy refusals (429/5xx, last 24 h, setting `providerBusy`), finish estimate = remaining leads once, avg slot of 7 days, calling hours only. No plan concurrency table is hard-coded: ElevenLabs does not return it, so busy refusals are the signal to lower Max concurrent.
+- A lead in two running campaigns shows once in the Floor queue (it is dialed once).
+
 ## Waiting for Vincent (not changed, spec gaps found in review)
 
 | Item | Question |

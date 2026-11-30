@@ -81,6 +81,29 @@ export async function leadsTable(s: Session, f: LeadListFilters = {}, now = new 
   };
 }
 
+const tri = (v: string | undefined) => (v === "yes" ? true : v === "no" ? false : undefined);
+/** The Leads page URL filters (q, city, zip, phone, status, consent, approved, suppressed, dnc, tab) as LeadListFilters. Shared by the page and Bulk call "all matching". */
+export function leadFiltersFromParams(get: (k: string) => string): LeadListFilters {
+  const t = get("tab"); const st = get("status");
+  return {
+    tab: t === "callable" || t === "blocked" ? t : "all", search: get("q") || undefined, zip: get("zip") || undefined, city: get("city") || undefined,
+    status: st && st in STATUS_LABEL ? st : undefined, cellOnly: get("phone") === "cell" ? true : undefined,
+    suppressed: tri(get("suppressed")), consent: tri(get("consent")), approved: tri(get("approved")), dnc: tri(get("dnc")),
+  };
+}
+
+/** Bulk call → "all matching": ids of every lead the Leads table would list for these filters (same tab rule), oldest first, at most `cap`. */
+export async function leadIdsForFilters(s: Session, f: LeadListFilters, cap: number): Promise<{ ids: string[]; total: number }> {
+  guard(s, "view");
+  const live = effectiveMode(await getSettings()) === "live"; const BLOCKED_SQL = blockedSql(live);
+  const where = and(leadWhere(f), f.tab === "blocked" ? BLOCKED_SQL : f.tab === "callable" ? dsql`not ${BLOCKED_SQL}` : undefined);
+  const [[tot], rows] = await Promise.all([
+    db.select({ n: count() }).from(schema.lead).where(where),
+    db.select({ id: schema.lead.id }).from(schema.lead).where(where).orderBy(asc(schema.lead.createdAt), asc(schema.lead.id)).limit(cap),
+  ]);
+  return { ids: rows.map((r) => r.id), total: tot.n };
+}
+
 /** Filter options: cities and ZIPs of real leads with counts. */
 export async function leadFilterOptions(s: Session) {
   guard(s, "view");

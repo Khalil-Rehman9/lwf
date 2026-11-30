@@ -44,7 +44,7 @@ export interface ElevenClient {
   /** Read-only plan usage. null = unknown (no permission, network, odd answer): never treated as an alarm. */
   getCredits(): Promise<ElevenCredits | null>;
 }
-export type ElevenCredits = { used: number; limit: number; resetUnix: number | null };
+export type ElevenCredits = { used: number; limit: number; resetUnix: number | null; /** plan name as ElevenLabs reports it (e.g. "creator"), when given */ tier?: string | null };
 
 const BASE = "https://api.elevenlabs.io";
 /** HTTP failure with a short, secret-free message. 4xx are final (never retried). */
@@ -80,9 +80,9 @@ export class RealEleven implements ElevenClient {
   }
   async getCredits(): Promise<ElevenCredits | null> {
     try {
-      const j = (await (await this.req("GET", "/v1/user/subscription")).json()) as { character_count?: unknown; character_limit?: unknown; next_character_count_reset_unix?: unknown };
+      const j = (await (await this.req("GET", "/v1/user/subscription")).json()) as { character_count?: unknown; character_limit?: unknown; next_character_count_reset_unix?: unknown; tier?: unknown };
       if (typeof j.character_count !== "number" || typeof j.character_limit !== "number" || !(j.character_limit > 0)) return null;
-      return { used: j.character_count, limit: j.character_limit, resetUnix: typeof j.next_character_count_reset_unix === "number" ? j.next_character_count_reset_unix : null };
+      return { used: j.character_count, limit: j.character_limit, resetUnix: typeof j.next_character_count_reset_unix === "number" ? j.next_character_count_reset_unix : null, tier: typeof j.tier === "string" ? j.tier.slice(0, 40) : null };
     } catch { return null; } // a key without that permission, or any failure, is "unknown", not an alarm
   }
   async outboundCall(r: DialRequest): Promise<DialResult> {

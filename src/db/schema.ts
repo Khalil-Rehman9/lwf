@@ -31,6 +31,10 @@ export const campaign = pgTable("campaign", {
   variantMode: text("variant_mode", { enum: ["A", "B", "AB_alternate"] }).notNull().default("AB_alternate"),
   maxAttemptsPerLead: integer("max_attempts_per_lead").notNull().default(3), cellOnly: boolean("cell_only").notNull().default(true),
   includeDoNotMail: boolean("include_do_not_mail").notNull().default(false),
+  /** filter = leads chosen by ZIP/city; selection = leads picked by hand on Leads (Bulk call). */
+  kind: text("kind", { enum: ["filter", "selection"] }).notNull().default("filter"),
+  /** Pace: most lines this campaign may hold at once, and most new dials per minute. Null = no own limit (system Max concurrent still applies). */
+  maxLines: integer("max_lines"), maxPerMinute: integer("max_per_minute"),
   status: text("status", { enum: ["draft", "running", "paused", "completed", "stopped"] }).notNull().default("draft"),
   createdBy: text("created_by"), createdAt: createdAt(),
 });

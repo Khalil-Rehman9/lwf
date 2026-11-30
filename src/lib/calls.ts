@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- untyped third-party JSON payloads are narrowed field by field */
-import { and, eq, inArray, isNull, or, sql as dsql, gt, lt } from "drizzle-orm";
+import { and, eq, inArray, isNull, isNotNull, or, sql as dsql, gt, lt } from "drizzle-orm";
 import { db, schema, type Exec } from "@/db";
 import type { Settings } from "./settings";
 import { getSettings } from "./settings";
@@ -59,15 +59,28 @@ const earlyStaleSql = (now: Date) => { const cut = new Date(now.getTime() - EARL
     and(inArray(schema.call.status, ["queued", "dialing", "ringing"]), isNull(schema.call.twilioCallSid), isNull(schema.call.elevenConversationId), lt(schema.call.createdAt, dsql`${cut}::timestamptz`))))!; };
 
 /** Calls occupying a line right now: not ended, not stale, not seeded. */
-export async function activeLines(now: Date, s: Pick<Settings, "staleQueuedMin" | "staleInProgressMin">, exec: Exec = db): Promise<number> {
+function activeLineSql(now: Date, s: Pick<Settings, "staleQueuedMin" | "staleInProgressMin">) {
   const qCut = new Date(now.getTime() - s.staleQueuedMin * 60_000); const pCut = new Date(now.getTime() - s.staleInProgressMin * 60_000);
-  const [r] = await exec.select({ n: dsql<number>`count(*)::int` }).from(schema.call).where(and(
+  return and(
     eq(schema.call.isSeeded, false), dsql`not coalesce(${earlyStaleSql(now)}, false)`,
     or(
       and(inArray(schema.call.status, ["queued", "dialing", "ringing"]), gt(schema.call.createdAt, qCut)),
       and(eq(schema.call.status, "in_progress"), gt(dsql`coalesce(${schema.call.answeredAt}, ${schema.call.startedAt}, ${schema.call.createdAt})`, dsql`${pCut.toISOString()}::timestamptz`)),
-    )));
+    ));
+}
+export async function activeLines(now: Date, s: Pick<Settings, "staleQueuedMin" | "staleInProgressMin">, exec: Exec = db): Promise<number> {
+  const [r] = await exec.select({ n: dsql<number>`count(*)::int` }).from(schema.call).where(activeLineSql(now, s));
   return r.n;
+}
+/** Per campaign: lines held right now (same rule as activeLines) and dials started in the last 60 s. Campaigns with neither are left out. */
+export async function campaignLoad(now: Date, s: Pick<Settings, "staleQueuedMin" | "staleInProgressMin">, exec: Exec = db): Promise<Map<string, { lines: number; lastMinute: number }>> {
+  const since = new Date(now.getTime() - 60_000).toISOString();
+  const rows = await exec.select({
+    id: schema.call.campaignId,
+    lines: dsql<number>`(count(*) filter (where ${activeLineSql(now, s)}))::int`,
+    lastMinute: dsql<number>`(count(*) filter (where ${schema.call.createdAt} > ${since}::timestamptz))::int`,
+  }).from(schema.call).where(and(isNotNull(schema.call.campaignId), eq(schema.call.isSeeded, false), gt(schema.call.createdAt, new Date(now.getTime() - 24 * 3600_000)))).groupBy(schema.call.campaignId);
+  return new Map(rows.filter((r) => r.id && (r.lines > 0 || r.lastMinute > 0)).map((r) => [r.id!, { lines: r.lines, lastMinute: r.lastMinute }]));
 }
 export async function minutesUsedThisMonth(now: Date, exec: Exec = db): Promise<number> {
   const { date } = ptParts(now); const monthStart = ptToUtc(`${date.slice(0, 8)}01`, "00:00");

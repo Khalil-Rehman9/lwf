@@ -10,12 +10,14 @@ export type Settings = {
   /** Floor Pause/Resume: stops the automatic dispatcher only (Call now, Call me still work). DIALER_ENABLED env must also be true. */
   dialerPaused: boolean;
   /** Cached ElevenLabs plan usage and the last dial refused for credits (see lib/credits.ts). Written by the system, never by a person. */
-  elevenCredits: { used: number; limit: number; resetUnix: number | null; checkedAt: string; exhaustedAt: string | null } | null;
+  elevenCredits: { used: number; limit: number; resetUnix: number | null; checkedAt: string; exhaustedAt: string | null; tier?: string | null } | null;
+  /** When the provider last refused a dial as busy (HTTP 429 / 5xx), newest first, at most 50. Written by the system (lib/capacity.ts). */
+  providerBusy: string[];
 };
 export const DEFAULTS: Settings = {
   killSwitch: true, mode: "test", smsEnabled: false, smsReadiness: { tenDlcApproved: false }, testNumbers: [],
   maxConcurrent: 3, minutesCapMonth: 600, windowStartHour: 9, windowEndHour: 20, callbackNumber: "", infoLink: "", bookingLink: "",
-  cooldownHours: 24, staleQueuedMin: 3, staleInProgressMin: 20, dialerPaused: false, elevenCredits: null,
+  cooldownHours: 24, staleQueuedMin: 3, staleInProgressMin: 20, dialerPaused: false, elevenCredits: null, providerBusy: [],
 };
 export async function getSettings(): Promise<Settings> {
   const rows = await db.select().from(schema.setting);

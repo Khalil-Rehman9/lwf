@@ -45,7 +45,7 @@ export async function runCreditCheck(now = new Date()): Promise<CreditState> {
   let read: ElevenCredits | null = null;
   try { read = await getEleven().getCredits(); } catch (e) { log("credits.check_failed", { err: (e as Error).message.slice(0, 60) }); }
   if (!read) return creditState(prev, now);
-  const rec: CreditRecord = { used: read.used, limit: read.limit, resetUnix: read.resetUnix, checkedAt: now.toISOString(), exhaustedAt: prev?.exhaustedAt ?? null };
+  const rec: CreditRecord = { used: read.used, limit: read.limit, resetUnix: read.resetUnix, checkedAt: now.toISOString(), exhaustedAt: prev?.exhaustedAt ?? null, tier: read.tier ?? prev?.tier ?? null };
   if (!readOut(rec)) rec.exhaustedAt = null; // credits are back: a topped-up plan clears the refusal
   await save(rec);
   return creditState(rec, now);
