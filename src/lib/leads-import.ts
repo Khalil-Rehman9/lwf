@@ -19,17 +19,17 @@ export type Field = (typeof FIELDS)[number];
 export type Mapping = Partial<Record<Field, string | null>>;
 
 const ALIASES: Record<Field, string[]> = {
-  ownerNames: ["name", "owner", "ownername", "ownernames", "owners", "homeowner", "fullname", "contactname"],
-  phone: ["phone", "mobile", "cell", "phone1", "cellphone", "mobilephone", "phonenumber", "primaryphone", "phone1number"],
+  ownerNames: ["ownernamesformatted", "ownernameformatted", "name", "owner", "ownername", "ownernames", "owners", "homeowner", "fullname", "contactname"],
+  phone: ["phone", "mobile", "cell", "phone1", "cellphone", "mobilephone", "phonenumber", "primaryphone", "phone1number", "ownerphone"],
   altPhone: ["phone2", "altphone", "alternatephone", "phone3", "secondaryphone", "homephone", "otherphone"],
   address: ["address", "situs", "situsaddress", "propertyaddress", "streetaddress", "street"],
   city: ["city", "situscity", "propertycity"], state: ["state", "st", "situsstate"], zip: ["zip", "zipcode", "postal", "postalcode", "situszip", "zip5"],
-  propertyType: ["propertytype", "type", "landuse"], yearBuilt: ["yearbuilt", "year", "builtyear"],
-  avm: ["avm", "value", "estimatedvalue", "estvalue", "homevalue", "marketvalue"],
+  propertyType: ["propertytype", "detailedpropertytype", "type", "landuse", "countylanduse"], yearBuilt: ["yearbuilt", "year", "builtyear"],
+  avm: ["avm", "avmvalue", "value", "estimatedvalue", "estvalue", "homevalue", "marketvalue"],
   totalDebt: ["debt", "totaldebt", "balance", "totalbalance", "mortgagebalance", "loanbalance", "totalloanbalance"],
-  equity: ["equity", "estimatedequity", "availableequity", "equityamount"], ltv: ["ltv", "loantovalue", "combinedltv", "cltv"],
-  firstRate: ["rate", "firstrate", "interestrate", "1strate", "firstmortgagerate", "firstlienrate"], lender: ["lender", "lendername", "firstlender", "mortgagelender"],
-  doNotMail: ["donotmail", "dnm", "nomail"], phoneType: ["phonetype", "linetype", "phone1type", "linetypeintelligence"],
+  equity: ["equity", "equityvalue", "estimatedequity", "availableequity", "equityamount"], ltv: ["ltv", "currentltv", "loantovalue", "combinedltv", "cltv"],
+  firstRate: ["rate", "firstrate", "interestrate", "1strate", "firstmortgagerate", "firstlienrate", "1stmortgageinterestrate"], lender: ["lender", "lendername", "firstlender", "mortgagelender", "1stmortgagelendernamecurrent"],
+  doNotMail: ["donotmail", "dnm", "nomail"], phoneType: ["phonetype", "phonenumbertype", "linetype", "phone1type", "linetypeintelligence"],
 };
 const key = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
 
@@ -55,17 +55,26 @@ export async function parseLeadFile(buf: Buffer | Uint8Array, filename: string):
     try { await wb.xlsx.load(buf as never); } catch { throw new ImportError("unreadable_file"); }
     const ws = wb.worksheets[0];
     if (!ws) throw new ImportError("empty_file");
-    const headers: string[] = []; ws.getRow(1).eachCell({ includeEmpty: true }, (c, i) => { headers[i - 1] = cellText(c.value).trim(); });
+    let hr = 1; // header row: skip a title row above it (one filled cell)
+    while (hr < 4 && ws.getRow(hr).cellCount > 0 && (ws.getRow(hr).values as unknown[]).filter((v) => cellText(v as ExcelJS.CellValue).trim()).length <= 1) hr++;
+    const headers: string[] = []; ws.getRow(hr).eachCell({ includeEmpty: true }, (c, i) => { headers[i - 1] = cellText(c.value).trim(); });
     const rows: Record<string, string>[] = [];
     ws.eachRow({ includeEmpty: false }, (row, n) => {
-      if (n === 1 || rows.length >= MAX_ROWS) return;
+      if (n <= hr || rows.length >= MAX_ROWS) return;
       const o: Record<string, string> = {}; headers.forEach((h, i) => { if (h) o[h] = cellText(row.getCell(i + 1).value).trim(); });
       if (Object.values(o).some(Boolean)) rows.push(o);
     });
     return { headers: headers.filter(Boolean), rows };
   }
   if (lower.endsWith(".csv")) {
-    const text = Buffer.from(buf).toString("utf8").replace(/^﻿/, "");
+    let text = Buffer.from(buf).toString("utf8").replace(/^\uFEFF/, "");
+    // Spreadsheet exports (Numbers, title-company tools) can put a title like "Table 1,,,," above the header: skip lines with one filled cell.
+    for (let i = 0; i < 3; i++) {
+      const nl = text.indexOf("\n"); if (nl < 0) break;
+      const first = Papa.parse<string[]>(text.slice(0, nl)).data[0] ?? [];
+      if (first.filter((c) => String(c).trim()).length > 1) break;
+      text = text.slice(nl + 1);
+    }
     const r = Papa.parse<Record<string, string>>(text, { header: true, skipEmptyLines: "greedy", transformHeader: (h) => h.trim() });
     if (r.errors.some((e) => e.type === "Delimiter" && r.data.length === 0)) throw new ImportError("empty_file");
     return { headers: (r.meta.fields ?? []).filter(Boolean), rows: r.data.slice(0, MAX_ROWS).map((o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, String(v ?? "").trim()]))) };
@@ -77,7 +86,8 @@ export class ImportError extends Error { constructor(public code: string) { supe
 export function autoMap(headers: string[]): Mapping {
   const m: Mapping = {}; const used = new Set<string>();
   for (const f of FIELDS) {
-    const hit = headers.find((h) => !used.has(h) && ALIASES[f].includes(key(h)));
+    let hit: string | undefined; // alias order is the priority: "Owner Name(s) Formatted" beats "Owner Names" ("Last, First; …")
+    for (const al of ALIASES[f]) { hit = headers.find((h) => !used.has(h) && key(h) === al); if (hit) break; }
     if (hit) { m[f] = hit; used.add(hit); } else m[f] = null;
   }
   return m;
@@ -151,7 +161,7 @@ function normalizeRow(raw: Record<string, string>, m: Mapping, filename: string)
       propertyType: g("propertyType") || null, yearBuilt: year ? Math.trunc(year) : null, phoneE164: phone,
       phoneType: /cell|mobile|wireless/.test(pt) ? "cell" : /land|voip|fixed/.test(pt) ? "landline" : "unknown", altPhones: alt,
       avm: avm != null ? Math.round(avm) : null, totalDebt: debt != null ? Math.round(debt) : null, equity: equity != null ? Math.round(equity) : null, ltv, firstRate: rate != null && rate >= 0 ? rate : null, lender: g("lender") || null,
-      doNotMail: truthy(g("doNotMail")), suppressed: false, consent: false, approved: false, dataWarnings: warnings, status: "new",
+      doNotMail: truthy(g("doNotMail")) || /^exclude/i.test(g("doNotMail")), suppressed: false, consent: false, approved: false, dataWarnings: warnings, status: "new",
     },
   };
 }

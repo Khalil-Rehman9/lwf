@@ -163,3 +163,26 @@ describe("phone and name normalisation", () => {
     expect(firstNamesFrom("")).toEqual([]);
   });
 });
+
+describe("title-company export (title row, Owner Name(s) Formatted, Do Not Mail = Exclude)", () => {
+  const csv = [
+    "Table 1,,,,,,,,,,,,,,",
+    "APN,Property Address,City,State,ZIP Code,Owner Names,Owner Name(s) Formatted,Phone Number,Do Not Mail,Phone Number Type,Detailed Property Type,Year Built,Current LTV,Equity Value,AVM Value,1st Mortgage Interest Rate,1st Mortgage Lender Name - Current,Combined Origination LTV",
+    "1,10 Oak Ave,Calabasas,CA,91302,\"Smith, John; Smith, Mary\",John & Mary Smith,8185550101,Exclude,Cell Phone Numbers Only,Single Family Residential,1978,40.5,1200000,2000000,3.25,Big Bank,70",
+    "2,12 Elm St,Agoura Hills,CA,91301,\"Doe, Ann\",Ann Doe,8185550102,,Landline Phone Numbers Only,Condominium Unit (Residential),2001,10,900000,1000000,2.5,Small Bank,",
+  ].join("\n");
+  it("skips the title row and maps every contact field", async () => {
+    const p = await parseLeadFile(Buffer.from(csv), "export.csv");
+    expect(p.rows).toHaveLength(2);
+    expect(autoMap(p.headers)).toMatchObject({
+      ownerNames: "Owner Name(s) Formatted", phone: "Phone Number", phoneType: "Phone Number Type", address: "Property Address", city: "City", state: "State", zip: "ZIP Code",
+      propertyType: "Detailed Property Type", yearBuilt: "Year Built", avm: "AVM Value", equity: "Equity Value", ltv: "Current LTV", firstRate: "1st Mortgage Interest Rate",
+      lender: "1st Mortgage Lender Name - Current", doNotMail: "Do Not Mail",
+    });
+    const r = await commitImport(op, Buffer.from(csv), "export.csv");
+    expect(r.report).toMatchObject({ total: 2, added: 2 });
+    const rows = (await db.select().from(schema.lead)).sort((a, b) => a.address.localeCompare(b.address));
+    expect(rows[0]).toMatchObject({ firstNames: ["John", "Mary"], phoneType: "cell", doNotMail: true, avm: 2000000, equity: 1200000, ltv: 40.5, firstRate: 3.25, zip: "91302", yearBuilt: 1978 });
+    expect(rows[1]).toMatchObject({ firstNames: ["Ann"], phoneType: "landline", doNotMail: false });
+  });
+});
