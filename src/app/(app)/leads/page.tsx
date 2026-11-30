@@ -4,7 +4,7 @@ import { ChevronRight, Search, Upload } from "lucide-react";
 import { getSession } from "@/lib/auth";
 import { can } from "@/lib/rbac";
 import { settingsView } from "@/lib/queries";
-import { leadDrawerView, leadFilterOptions, leadsTable, STATUS_LABEL, type LeadListFilters, type LeadTab } from "@/lib/read-leads";
+import { leadDrawerView, leadFilterOptions, leadFiltersFromParams, leadsTable, STATUS_LABEL, type LeadListFilters, type LeadTab } from "@/lib/read-leads";
 import { dayLabelPT, moneyShort } from "@/lib/format-pt";
 import { openPanelHref, readPanel, withParam } from "@/lib/panel-url";
 import { ButtonLink, DataTable, EligibilityBadge, EmptyRow, KeyValues, RowLink, TablePager, Td, Th, Tr, buttonClass } from "@/components/rc";
@@ -18,7 +18,6 @@ type SP = Record<string, string | string[] | undefined>;
 const PATH = "/leads";
 const PAGE_SIZE = 25;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) || "";
-const tri = (v: string) => (v === "yes" ? true : v === "no" ? false : undefined);
 const TRI = [{ value: "", label: "Any" }, { value: "yes", label: "Yes" }, { value: "no", label: "No" }];
 const lastDay = (v: string, now: Date) => { const d = dayLabelPT(v, now); return d === "Today" || d === "Yesterday" ? d.toLowerCase() : d; };
 const FILTER_KEYS = ["q", "city", "zip", "phone", "status", "consent", "approved", "suppressed", "dnc"] as const;
@@ -29,11 +28,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   const raw: Record<string, string> = {};
   for (const k of FILTER_KEYS) if (one(sp[k])) raw[k] = one(sp[k]);
   const tab: LeadTab = one(sp.tab) === "callable" || one(sp.tab) === "blocked" ? (one(sp.tab) as LeadTab) : "all";
-  const f: LeadListFilters = {
-    tab, search: raw.q, zip: raw.zip, city: raw.city, status: raw.status && raw.status in STATUS_LABEL ? raw.status : undefined, cellOnly: raw.phone === "cell" ? true : undefined,
-    suppressed: tri(raw.suppressed ?? ""), consent: tri(raw.consent ?? ""), approved: tri(raw.approved ?? ""), dnc: tri(raw.dnc ?? ""),
-    page: Math.max(1, Number(one(sp.page)) || 1), pageSize: PAGE_SIZE,
-  };
+  const f: LeadListFilters = { ...leadFiltersFromParams((k) => (k === "tab" ? tab : raw[k] ?? "")), page: Math.max(1, Number(one(sp.page)) || 1), pageSize: PAGE_SIZE };
   const { panel, id } = readPanel(sp);
   const [data, opts, st, drawer] = await Promise.all([
     leadsTable(s, f, now).catch(() => null), leadFilterOptions(s).catch(() => null), settingsView(s).catch(() => null),
@@ -43,7 +38,9 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   const mode = st?.effectiveMode ?? "test"; const testNumbers = st?.settings.testNumbers ?? [];
   const dialReason = dial ? undefined : "Your role cannot place calls";
   const filtered = Object.keys(raw).length > 0;
-  const selectable = manage || dncAdd;
+  const bulkCall = can(s.role, "campaign_manage");
+  const selectable = manage || dncAdd || bulkCall;
+  const leadQuery = new URLSearchParams({ ...raw, ...(tab !== "all" ? { tab } : {}) }).toString();
 
   return (
     <div className="flex flex-col gap-4">
@@ -85,7 +82,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
       {!data ? (
         <div role="alert" className="rounded-rc-card border border-rc-danger-tint bg-rc-danger-tint px-4 py-3 text-sm text-rc-danger-strong">Could not load leads. Refresh the page.</div>
       ) : (
-        <Selection canSuppress={manage} canDnc={dncAdd}>
+        <Selection canSuppress={manage} canDnc={dncAdd} bulkCall={bulkCall ? { pageIds: data.rows.map((r) => r.id), total: data.total, query: leadQuery, systemLines: st?.settings.maxConcurrent ?? 3 } : null}>
           <DataTable label="Leads" footer={<TablePager page={data.page} pageSize={PAGE_SIZE} total={data.total} hrefFor={(p) => withParam(PATH, sp, "page", String(p))} />}>
             <thead><tr>
               {selectable && <Th className="w-8 !pr-0"><AllCheck ids={data.rows.map((r) => r.id)} /></Th>}

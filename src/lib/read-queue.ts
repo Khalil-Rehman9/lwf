@@ -18,6 +18,8 @@ export type QueueState = "ready" | "callback" | "retry" | "cooldown" | "blocked"
 export type QueueInput = {
   leadId: string; campaignId: string; name: string; city: string; zip: string; campaign: string; variantMode: "A" | "B" | "AB_alternate";
   attemptNo: number; maxAttempts: number; cellOnly: boolean; leadCreatedAt: Date;
+  /** Campaign pace (null = no own limit), same rule as the dispatcher's paceAllows. */
+  pace?: { maxLines: number | null; maxPerMinute: number | null };
   lead: { phoneE164: string; phoneType: "cell" | "landline" | "unknown"; suppressed: boolean; consent: boolean; attempts: number; status: typeof schema.lead.$inferSelect["status"]; lastCalledAt: Date | null; nextCallAt: Date | null };
   dnc: boolean; last: { outcome: string | null; at: Date } | null;
 };
@@ -25,7 +27,7 @@ export type QueueCtx = {
   now: Date; cooldownHours: number; lines: number; slotMin: number; windowStartHour: number; windowEndHour: number; holidays: Set<string>;
   mode: "test" | "live"; paused: boolean;
 };
-export type QueueRow = Omit<QueueInput, "lead" | "dnc" | "leadCreatedAt"> & {
+export type QueueRow = Omit<QueueInput, "lead" | "dnc" | "leadCreatedAt" | "pace"> & {
   pos: number; tryNo: number; variant: "A" | "B"; state: QueueState; blockReason: SkipReason | null; eligibleAt: Date | null; eta: Date | null; estimate: boolean; paused: boolean;
 };
 
@@ -70,22 +72,35 @@ export function planQueue(items: QueueInput[], c: QueueCtx): QueueRow[] {
     else if (it.last?.outcome === "failed") state = "retry";
     else if (eligibleAt > now) state = "cooldown";
     else state = "ready";
-    const { lead, dnc, leadCreatedAt, ...rest } = it; void lead; void dnc;
-    return { ...rest, leadCreatedAt, variant, tryNo: Math.min(it.attemptNo + 1, it.maxAttempts), state, blockReason: g.ok ? null : g.skipReason, eligibleAt: g.ok ? eligibleAt : null, hasNext: !!l.nextCallAt, nextCallAt: l.nextCallAt };
+    const { lead, dnc, leadCreatedAt, pace, ...rest } = it; void lead; void dnc;
+    return { ...rest, leadCreatedAt, pace, variant, tryNo: Math.min(it.attemptNo + 1, it.maxAttempts), state, blockReason: g.ok ? null : g.skipReason, eligibleAt: g.ok ? eligibleAt : null, hasNext: !!l.nextCallAt, nextCallAt: l.nextCallAt };
   });
   // Dispatcher order among the ones due now: set call-back times first (earliest first), then oldest lead. Later ones by when they become due.
   const tie = (a: (typeof rows)[number], b: (typeof rows)[number]) => (a.hasNext !== b.hasNext ? (a.hasNext ? -1 : 1) : (a.nextCallAt?.getTime() ?? 0) - (b.nextCallAt?.getTime() ?? 0) || a.leadCreatedAt.getTime() - b.leadCreatedAt.getTime() || (a.leadId < b.leadId ? -1 : 1));
   const live = rows.filter((r) => r.state !== "blocked").sort((a, b) => a.eligibleAt!.getTime() - b.eligibleAt!.getTime() || tie(a, b));
   const lines = Array.from({ length: Math.max(1, c.lines) }, () => clampToWindow(new Date(Math.ceil((now.getTime() + 1) / MIN) * MIN), c)); // next cron tick
+  // Per campaign: its own lines (max lines) and dials per minute bucket (max per minute).
+  const campLines = new Map<string, Date[]>(); const perMin = new Map<string, Map<number, number>>();
+  const earliest = (a: Date[]) => { let k = 0; for (let i = 1; i < a.length; i++) if (a[i] < a[k]) k = i; return k; };
   const planned = live.map((r) => {
-    let li = 0; for (let i = 1; i < lines.length; i++) if (lines[i] < lines[li]) li = i;
-    const eta = clampToWindow(new Date(Math.max(lines[li].getTime(), r.eligibleAt!.getTime())), c);
+    const li = earliest(lines);
+    const capL = r.pace?.maxLines != null ? Math.max(1, Math.min(r.pace.maxLines, lines.length)) : null;
+    let cl = campLines.get(r.campaignId); if (capL && !cl) { cl = Array.from({ length: capL }, () => lines[li]); campLines.set(r.campaignId, cl); }
+    const ci = cl ? earliest(cl) : -1;
+    let eta = clampToWindow(new Date(Math.max(lines[li].getTime(), cl ? cl[ci].getTime() : 0, r.eligibleAt!.getTime())), c);
+    const cap = r.pace?.maxPerMinute ?? null;
+    if (cap != null) {
+      const m = perMin.get(r.campaignId) ?? new Map<number, number>(); perMin.set(r.campaignId, m);
+      for (let i = 0; i < 100_000 && (m.get(Math.floor(eta.getTime() / MIN)) ?? 0) >= cap; i++) eta = clampToWindow(new Date((Math.floor(eta.getTime() / MIN) + 1) * MIN), c);
+      const b = Math.floor(eta.getTime() / MIN); m.set(b, (m.get(b) ?? 0) + 1);
+    }
     lines[li] = new Date(eta.getTime() + c.slotMin * MIN);
+    if (cl) cl[ci] = new Date(eta.getTime() + c.slotMin * MIN);
     return { ...r, eta, estimate: r.state === "ready" || eta.getTime() !== r.eligibleAt!.getTime() };
   }).sort((a, b) => a.eta.getTime() - b.eta.getTime());
   const blocked = rows.filter((r) => r.state === "blocked").sort(tie).map((r) => ({ ...r, eta: null, estimate: false }));
   return [...planned, ...blocked].map((r, i) => {
-    const { leadCreatedAt, hasNext, nextCallAt, ...rest } = r; void leadCreatedAt; void hasNext; void nextCallAt;
+    const { leadCreatedAt, hasNext, nextCallAt, pace, ...rest } = r; void leadCreatedAt; void hasNext; void nextCallAt; void pace;
     return { ...rest, pos: i + 1, paused: c.paused, eta: c.paused && r.state === "ready" ? null : r.eta } as QueueRow;
   });
 }
@@ -93,7 +108,7 @@ export function planQueue(items: QueueInput[], c: QueueCtx): QueueRow[] {
 export type QueueFilter = "all" | QueueState;
 const PAGE = 25;
 /** Average dial slot: mean length of ended calls in the last 7 days plus a minute of ringing and wrap-up; 6 minutes when there is no history. */
-async function slotMinutes(now: Date) {
+export async function slotMinutes(now: Date) {
   const [r] = await db.select({ avg: dsql<number | null>`avg(${schema.call.durationSec})::float` }).from(schema.call)
     .where(and(eq(schema.call.isSeeded, false), eq(schema.call.status, "ended"), gte(schema.call.createdAt, new Date(now.getTime() - 7 * 86_400_000)), isNotNull(schema.call.durationSec)));
   return r?.avg ? Math.min(15, Math.max(2, Math.round(r.avg / 60 + 1))) : 6;
@@ -119,6 +134,7 @@ export async function queueView(s: Session, f: { state?: QueueFilter; campaignId
   const ctx: QueueCtx = { now, cooldownHours: settings.cooldownHours, lines: settings.maxConcurrent, slotMin, windowStartHour: settings.windowStartHour, windowEndHour: settings.windowEndHour, holidays: new Set(hol.map((h) => h.date)), mode: effectiveMode(settings), paused };
   const all = planQueue(rows.map(({ cl, c, l }) => ({
     leadId: l.id, campaignId: c.id, name: l.ownerNames, city: l.city, zip: l.zip, campaign: c.name, variantMode: c.variantMode, attemptNo: cl.attemptNo, maxAttempts: c.maxAttemptsPerLead, cellOnly: c.cellOnly, leadCreatedAt: l.createdAt,
+    pace: { maxLines: c.maxLines, maxPerMinute: c.maxPerMinute },
     lead: { phoneE164: l.phoneE164, phoneType: l.phoneType, suppressed: l.suppressed, consent: l.consent, attempts: l.attempts, status: l.status, lastCalledAt: l.lastCalledAt, nextCallAt: l.nextCallAt },
     dnc: dnc.has(l.phoneE164), last: last.get(l.id) ?? null,
   })), ctx);

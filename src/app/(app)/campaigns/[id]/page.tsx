@@ -6,6 +6,9 @@ import { getSession } from "@/lib/auth";
 import { can } from "@/lib/rbac";
 import { PT } from "@/lib/time";
 import { campaignDetailView } from "@/lib/read-campaigns";
+import { capacityView } from "@/lib/capacity";
+import { PaceForm } from "../_components/pace-form";
+import { finishText } from "../_components/capacity";
 import { queueView } from "@/lib/read-queue";
 import { clockPT } from "@/lib/format-pt";
 import { whenShortPT } from "@/lib/next-step";
@@ -25,6 +28,8 @@ export default async function CampaignDetailPage({ params, searchParams }: { par
   let c: Awaited<ReturnType<typeof campaignDetailView>>;
   try { c = await campaignDetailView(s, id, page); } catch { return <div role="alert" className="rounded-rc-card bg-rc-danger-tint px-4 py-3 text-sm text-rc-danger-strong">Could not load this campaign. Refresh the page.</div>; }
   if (!c) notFound();
+  const capView = await capacityView(s, now, { campaignId: id }).catch(() => null);
+  const cap = capView?.campaigns[0] ?? null;
   const next = c.status === "running" ? (await queueView(s, { campaignId: id }, now).catch(() => null))?.nextByCampaign[id] ?? null : null;
   const top = Math.max(1, c.funnel[0].n);
   const booked = c.funnel[c.funnel.length - 1].n;
@@ -38,7 +43,7 @@ export default async function CampaignDetailPage({ params, searchParams }: { par
             <div className="flex flex-wrap items-center gap-2.5"><h1 className="m-0 text-[28px] font-semibold leading-tight tracking-[-0.01em]">{c.name}</h1><CampaignStatus display={c.display} /></div>
             <p className="rc-num m-0 mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-rc-muted">
               <span>{variantLabel(c.variantMode)}</span><span>{tries(c.maxAttempts)} per lead · cooldown from Settings</span>{c.cellOnly && <span>Cell only</span>}
-              <span>{c.zips.length ? `ZIP ${c.zips.join(", ")}` : ""}{c.zips.length && c.cities.length ? " · " : ""}{c.cities.length ? c.cities.join(", ") : c.zips.length ? "" : "All areas"}</span>
+              {c.kind === "selection" ? <span>Picked leads (Bulk call)</span> : <span>{c.zips.length ? `ZIP ${c.zips.join(", ")}` : ""}{c.zips.length && c.cities.length ? " · " : ""}{c.cities.length ? c.cities.join(", ") : c.zips.length ? "" : "All areas"}</span>}
             </p>
             <p className="rc-num m-0 mt-1 text-[13px] text-rc-muted">{c.startedAt ? `Started ${formatInTimeZone(new Date(c.startedAt), PT, "MMM d")} by ${c.startedBy}` : `Created ${formatInTimeZone(new Date(c.createdAt), PT, "MMM d")}${c.createdBy ? ` by ${c.createdBy}` : ""} · not started`}{c.pausedAt && c.status === "paused" ? ` · paused ${formatInTimeZone(new Date(c.pausedAt), PT, "MMM d")} by ${c.pausedBy}` : ""}{c.stoppedAt && c.status === "stopped" ? ` · stopped ${formatInTimeZone(new Date(c.stoppedAt), PT, "MMM d")} by ${c.stoppedBy}` : ""}</p>
           </div>
@@ -63,6 +68,19 @@ export default async function CampaignDetailPage({ params, searchParams }: { par
           <p className="m-0 mt-3 flex gap-4 text-xs text-rc-muted"><span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-[2px] bg-rc-ink" />Still in</span><span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-[2px]" style={{ background: HATCH }} />Dropped at this step</span></p>
         </Section>
         <div className="flex flex-col gap-4">
+          <Section title="Pace" aside={cap ? <span className="rc-num text-xs text-rc-muted">~{cap.perHour} calls/hour</span> : undefined}>
+            <div className="flex flex-col gap-3">
+              <PaceForm id={c.id} maxLines={c.maxLines} maxPerMinute={c.maxPerMinute} systemLines={capView?.systemLines ?? 3} canEdit={can(s.role, "campaign_manage") && c.status !== "completed" && c.status !== "stopped"} />
+              {cap && <dl className="rc-num m-0 grid grid-cols-2 gap-2 text-[13px]">
+                <div><dt className="text-xs text-rc-muted">Lines now</dt><dd className="m-0">{cap.linesNow} of {cap.lines}</dd></div>
+                <div><dt className="text-xs text-rc-muted">To go</dt><dd className="m-0">{cap.toGo.toLocaleString("en-US")}</dd></div>
+                <div><dt className="text-xs text-rc-muted">Done by</dt><dd className="m-0">{c.status === "running" ? finishText(cap.finishAt, now) : "Not running"}</dd></div>
+                <div><dt className="text-xs text-rc-muted">Minutes needed</dt><dd className="m-0">~{cap.minutesNeeded.toLocaleString("en-US")} of {capView!.minutes.left.toLocaleString("en-US")} left</dd></div>
+              </dl>}
+              {capView && capView.blockers.length > 0 && c.status === "running" && <p className="m-0 rounded-[8px] bg-rc-subtle px-3 py-2 text-xs text-rc-text-2"><span className="font-medium text-rc-text">Not dialing now:</span> {capView.blockers.map((b) => b.text).join(" · ")}</p>}
+              <p className="m-0 text-xs text-rc-muted">Leads are dialed one after another, never more than {capView?.systemLines ?? "the system"} line{capView?.systemLines === 1 ? "" : "s"} for all campaigns together. <Link href="/campaigns#capacity" className="underline">Capacity</Link></p>
+            </div>
+          </Section>
           {c.pattern && (
             <section aria-label="Pattern found" className="flex flex-col gap-2 rounded-rc-card bg-rc-dark px-4 py-3.5 text-rc-dark-text">
               <span className="rc-label !text-rc-dark-muted">Pattern found{c.pattern.early ? " · early" : ""}</span>

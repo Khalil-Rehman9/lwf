@@ -37,7 +37,9 @@ describe("detecting an out-of-credits refusal", () => {
   it("reading the plan: numbers parsed from the subscription; no permission, odd shape or network error are unknown, never an alarm", async () => {
     const answer = (status: number, body: unknown) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status })));
     answer(200, { character_count: 40000, character_limit: 40000, next_character_count_reset_unix: 1_800_000_000 });
-    expect(await new RealEleven("k").getCredits()).toEqual({ used: 40000, limit: 40000, resetUnix: 1_800_000_000 });
+    expect(await new RealEleven("k").getCredits()).toEqual({ used: 40000, limit: 40000, resetUnix: 1_800_000_000, tier: null });
+    answer(200, { character_count: 1, character_limit: 10, tier: "creator" });
+    expect(await new RealEleven("k").getCredits()).toMatchObject({ tier: "creator" }); // shown on the Capacity panel
     answer(403, { detail: { status: "missing_permissions" } }); expect(await new RealEleven("k").getCredits()).toBeNull();
     answer(200, { tier: "starter" }); expect(await new RealEleven("k").getCredits()).toBeNull();
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("network down"); })); expect(await new RealEleven("k").getCredits()).toBeNull();

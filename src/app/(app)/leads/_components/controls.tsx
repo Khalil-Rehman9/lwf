@@ -1,9 +1,10 @@
 "use client";
-/** Leads client controls: number reveal, flag switches, Call… menu, row selection + bulk bar, auto-submitting filter selects. Every write goes through the existing server actions. */
+/** Leads client controls: number reveal, flag switches, Call… menu, row selection + bulk bar (Bulk call, Suppress, DNC), auto-submitting filter selects. Every write goes through the existing server actions. */
 import Link from "next/link";
 import { createContext, useContext, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Ban, ChevronDown, Loader2, Phone, X } from "lucide-react";
+import { Ban, ChevronDown, Loader2, Phone, PhoneOutgoing, X } from "lucide-react";
+import { BulkCallModal, type BulkPick } from "@/app/(app)/campaigns/_components/new-campaign";
 import { buttonClass } from "@/components/rc/button";
 import { Switch } from "@/components/rc/switch";
 import { maskPhone } from "@/lib/mask";
@@ -108,13 +109,16 @@ export function CallMenu({ leadId, mode, testNumbers, disabledReason, size = "sm
 // ---------- selection + bulk bar ----------
 type Sel = { ids: Set<string>; toggle: (id: string) => void; setMany: (ids: string[], on: boolean) => void; clear: () => void };
 const SelCtx = createContext<Sel | null>(null);
-export function Selection({ children, canSuppress, canDnc }: { children: ReactNode; canSuppress: boolean; canDnc: boolean }) {
+/** Bulk call needs: this page's ids (to offer "all matching"), how many leads match the filters, the Leads URL filters, and the system line limit. */
+export type BulkCallCtx = { pageIds: string[]; total: number; query: string; systemLines: number };
+const MAX_BULK = 2000;
+export function Selection({ children, canSuppress, canDnc, bulkCall = null }: { children: ReactNode; canSuppress: boolean; canDnc: boolean; bulkCall?: BulkCallCtx | null }) {
   const [ids, setIds] = useState<Set<string>>(new Set());
   const sel: Sel = {
     ids, toggle: (id) => setIds((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; }),
     setMany: (list, on) => setIds((s) => { const n = new Set(s); for (const id of list) { if (on) n.add(id); else n.delete(id); } return n; }), clear: () => setIds(new Set()),
   };
-  return <SelCtx.Provider value={sel}>{children}<BulkBar canSuppress={canSuppress} canDnc={canDnc} /></SelCtx.Provider>;
+  return <SelCtx.Provider value={sel}>{children}<BulkBar canSuppress={canSuppress} canDnc={canDnc} bulkCall={bulkCall} /></SelCtx.Provider>;
 }
 const box = "relative z-[1] size-4 cursor-pointer accent-[var(--rc-ink)]";
 export function RowCheck({ id, name }: { id: string; name: string }) {
@@ -126,11 +130,17 @@ export function AllCheck({ ids }: { ids: string[] }) {
   const all = ids.length > 0 && ids.every((i) => s.ids.has(i)); const some = ids.some((i) => s.ids.has(i));
   return <input type="checkbox" aria-label="Select all on this page" checked={all} ref={(el) => { if (el) el.indeterminate = some && !all; }} onChange={() => s.setMany(ids, !all)} className={box} />;
 }
-function BulkBar({ canSuppress, canDnc }: { canSuppress: boolean; canDnc: boolean }) {
+function BulkBar({ canSuppress, canDnc, bulkCall }: { canSuppress: boolean; canDnc: boolean; bulkCall: BulkCallCtx | null }) {
   const s = useContext(SelCtx)!; const [pending, start] = useTransition(); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null); const router = useRouter();
+  const [all, setAll] = useState(false); const [pick, setPick] = useState<BulkPick | null>(null);
   const n = s.ids.size;
-  useEffect(() => { if (n > 0) setMsg(null); }, [n]);
+  const pageAll = !!bulkCall && bulkCall.pageIds.length > 0 && bulkCall.pageIds.every((i) => s.ids.has(i));
+  useEffect(() => { if (n > 0) setMsg(null); if (!pageAll) setAll(false); }, [n, pageAll]);
+  if (pick && bulkCall) return <BulkCallModal pick={pick} systemLines={bulkCall.systemLines} onClose={() => setPick(null)} />;
   if (n === 0 && !msg) return null;
+  const canAll = !!bulkCall && pageAll && bulkCall.total > n;
+  const callCount = all && bulkCall ? bulkCall.total : n;
+  const tooMany = callCount > MAX_BULK;
   const go = (op: "suppress" | "dnc", confirmText: string) => {
     if (!window.confirm(confirmText)) return;
     const fd = new FormData(); fd.set("op", op); fd.set("ids", [...s.ids].join(","));
@@ -138,10 +148,16 @@ function BulkBar({ canSuppress, canDnc }: { canSuppress: boolean; canDnc: boolea
   };
   return (
     <div role="region" aria-label="Bulk actions" className="sticky bottom-3 z-20 mx-auto mt-3 flex w-fit max-w-full flex-wrap items-center gap-2 rounded-full bg-rc-ink py-1.5 pl-4 pr-1.5 text-[13px] text-rc-on-ink shadow-rc-pop animate-[rc-rise_.25s_var(--rc-ease-enter)_both]">
-      {n > 0 ? <span className="rc-num">{n} selected</span> : <span role={msg?.ok ? "status" : "alert"} className={msg?.ok ? "text-[#9EDBB5]" : "text-[#F2A7A2]"}>{msg?.text}</span>}
+      {n > 0 ? <span className="rc-num">{all && bulkCall ? `All ${bulkCall.total.toLocaleString("en-US")} matching` : `${n} selected`}</span> : <span role={msg?.ok ? "status" : "alert"} className={msg?.ok ? "text-[#9EDBB5]" : "text-[#F2A7A2]"}>{msg?.text}</span>}
       {n > 0 && <>
-        {canSuppress && <button type="button" disabled={pending} onClick={() => go("suppress", `Suppress ${n} lead${n === 1 ? "" : "s"}? Campaigns will skip them until the flag is cleared.`)} className="h-[30px] rounded-full bg-white/10 px-3 font-medium hover:bg-white/20">Suppress</button>}
-        {canDnc && <button type="button" disabled={pending} onClick={() => go("dnc", `Add ${n} number${n === 1 ? "" : "s"} to Do not call? Reconnect will never call or text them again. Only an admin can remove them.`)} className="inline-flex h-[30px] items-center gap-1.5 rounded-full bg-white/10 px-3 font-medium text-[#F2A7A2] hover:bg-white/20"><Ban className="size-3.5" aria-hidden="true" />Add to DNC</button>}
+        {canAll && (all
+          ? <button type="button" onClick={() => setAll(false)} className="h-[30px] rounded-full px-2 text-white/80 underline-offset-2 hover:underline">Only this page</button>
+          : <button type="button" onClick={() => setAll(true)} className="h-[30px] rounded-full px-2 underline-offset-2 hover:underline">Select all <span className="rc-num">{bulkCall!.total.toLocaleString("en-US")}</span> matching</button>)}
+        {bulkCall && <button type="button" disabled={pending || tooMany} title={tooMany ? `Bulk call takes ${MAX_BULK.toLocaleString("en-US")} leads at most. Narrow the filters.` : undefined}
+          onClick={() => setPick(all ? { query: bulkCall.query, count: bulkCall.total } : { ids: [...s.ids], count: n })}
+          className="inline-flex h-[30px] items-center gap-1.5 rounded-full bg-white px-3 font-medium text-rc-ink hover:bg-white/90 disabled:opacity-50"><PhoneOutgoing className="size-3.5" aria-hidden="true" />Bulk call{all ? <span className="rc-num">{callCount.toLocaleString("en-US")}</span> : null}</button>}
+        {!all && canSuppress && <button type="button" disabled={pending} onClick={() => go("suppress", `Suppress ${n} lead${n === 1 ? "" : "s"}? Campaigns will skip them until the flag is cleared.`)} className="h-[30px] rounded-full bg-white/10 px-3 font-medium hover:bg-white/20">Suppress</button>}
+        {!all && canDnc && <button type="button" disabled={pending} onClick={() => go("dnc", `Add ${n} number${n === 1 ? "" : "s"} to Do not call? Reconnect will never call or text them again. Only an admin can remove them.`)} className="inline-flex h-[30px] items-center gap-1.5 rounded-full bg-white/10 px-3 font-medium text-[#F2A7A2] hover:bg-white/20"><Ban className="size-3.5" aria-hidden="true" />Add to DNC</button>}
         {pending && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
       </>}
       <button type="button" aria-label={n > 0 ? "Clear selection" : "Dismiss"} onClick={() => { s.clear(); setMsg(null); }} className="flex size-[30px] items-center justify-center rounded-full hover:bg-white/15"><X className="size-4" aria-hidden="true" /></button>

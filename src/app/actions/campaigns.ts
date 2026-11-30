@@ -1,6 +1,8 @@
 "use server";
-import { createCampaign, pauseCampaign, resumeCampaign, stopCampaign, duplicateCampaign, eligiblePreview, skipCampaignLead } from "@/lib/actions-core";
+import { createCampaign, pauseCampaign, resumeCampaign, stopCampaign, duplicateCampaign, eligiblePreview, skipCampaignLead, setCampaignPace, MAX_BULK } from "@/lib/actions-core";
 import { InputError } from "@/lib/dispatcher";
+import { leadFiltersFromParams, leadIdsForFilters } from "@/lib/read-leads";
+import type { Session } from "@/lib/auth";
 import { run, str, bool, type ActionResult } from "./_util";
 
 const list = (v: string) => v.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
@@ -12,12 +14,37 @@ const filters = (fd: FormData) => {
     maxAttemptsPerLead: Number(str(fd, "maxAttempts") || 3), cellOnly: bool(fd, "cellOnly"), includeDoNotMail: !bool(fd, "excludeDoNotMail"),
   };
 };
+/** Optional whole number field: blank = no limit. */
+const optInt = (fd: FormData, k: string) => { const v = str(fd, k).trim(); if (!v) return null; const n = Number(v); if (!Number.isInteger(n)) throw new InputError(`${k === "maxLines" ? "Max lines" : "Calls per minute"} must be a whole number.`); return n; };
+const pace = (fd: FormData) => ({ maxLines: optInt(fd, "maxLines"), maxPerMinute: optInt(fd, "maxPerMinute") });
+/** Bulk call: `leadIds` (comma list, picked on Leads) or `leadQuery` (the Leads URL filters, "all matching"). Neither = a ZIP/city campaign. */
+async function bulkIds(s: Session, fd: FormData): Promise<string[] | undefined> {
+  if (fd.has("leadQuery")) {
+    const q = new URLSearchParams(str(fd, "leadQuery"));
+    const r = await leadIdsForFilters(s, leadFiltersFromParams((k) => q.get(k) ?? ""), MAX_BULK + 1);
+    if (r.total > MAX_BULK) throw new InputError(`That filter matches ${r.total.toLocaleString("en-US")} leads. Narrow it to ${MAX_BULK.toLocaleString("en-US")} or fewer.`);
+    if (r.ids.length === 0) throw new InputError("No leads match these filters.");
+    return r.ids;
+  }
+  if (!fd.has("leadIds")) return undefined;
+  const ids = [...new Set(str(fd, "leadIds").split(",").map((x) => x.trim()).filter(Boolean))];
+  if (ids.length === 0) throw new InputError("Select at least one lead.");
+  if (ids.length > MAX_BULK) throw new InputError(`Select ${MAX_BULK.toLocaleString("en-US")} leads or fewer.`);
+  return ids;
+}
 export type PreviewData = { matching: number; eligible: number; skipped: Record<string, number> };
 export async function previewCampaignAction(fd: FormData): Promise<ActionResult<PreviewData>> {
-  return run(async (s) => ({ data: await eligiblePreview(s, filters(fd)) }), { revalidate: false });
+  return run(async (s) => ({ data: await eligiblePreview(s, { ...filters(fd), leadIds: await bulkIds(s, fd) }) }), { revalidate: false });
 }
-export async function createCampaignAction(fd: FormData): Promise<ActionResult> {
-  return run(async (s) => { await createCampaign(s, { name: str(fd, "name"), ...filters(fd), start: bool(fd, "start") }); return { message: "Campaign created." }; });
+export async function createCampaignAction(fd: FormData): Promise<ActionResult<{ id: string }>> {
+  return run(async (s) => {
+    const c = await createCampaign(s, { name: str(fd, "name"), ...filters(fd), ...pace(fd), leadIds: await bulkIds(s, fd), start: bool(fd, "start") });
+    return { message: c.status === "running" ? `Calling ${c.leads} lead${c.leads === 1 ? "" : "s"}.` : "Campaign created.", data: { id: c.id } };
+  });
+}
+/** Campaign detail → Pace: change max lines / calls per minute. */
+export async function campaignPaceAction(fd: FormData): Promise<ActionResult> {
+  return run(async (s) => { await setCampaignPace(s, str(fd, "id"), pace(fd)); return { message: "Pace saved. It applies from the next minute." }; });
 }
 export async function campaignStatusAction(fd: FormData): Promise<ActionResult> {
   return run(async (s) => {

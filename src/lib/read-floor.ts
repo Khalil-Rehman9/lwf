@@ -19,6 +19,7 @@ import { datePT, weekdayInitialPT } from "./format-pt";
 import { maskPhone } from "./mask";
 import { maskPhonesInText } from "./util";
 import { formatInTimeZone } from "date-fns-tz";
+import { busySummary } from "./provider-busy";
 
 const DAY = 86_400_000;
 /** Fallback call length (seconds) for queue ETAs when no call ended in the last 7 days. */
@@ -153,12 +154,14 @@ export async function queuePreview(s: Session, n = 24, now = new Date(), setting
   const paused = st.killSwitch !== false ? "kill_switch" as const : !env.dialerEnabled ? "dialer_off" as const : st.dialerPaused ? "paused" as const : null;
   const start = paused ? null : nextDialStart(now, { startHour: st.windowStartHour, endHour: st.windowEndHour }, new Set(hol.map((h) => h.date)));
   const avg = await avgCallSec(now);
-  const items = ok.slice(0, n).map(({ cl, campaign, lead }, i) => ({
+  // A lead in two running campaigns (e.g. a Bulk call that overlaps a ZIP campaign) is dialed once: show it once, at its first place.
+  const seen = new Set<string>(); const once = ok.filter((r) => (seen.has(r.lead.id) ? false : (seen.add(r.lead.id), true)));
+  const items = once.slice(0, n).map(({ cl, campaign, lead }, i) => ({
     leadId: lead.id, campaignId: campaign.id, campaign: campaign.name, name: lead.ownerNames, city: lead.city, zip: lead.zip,
     variant: pickVariant(campaign.variantMode, lead.id, cl.attemptNo), tryNo: lead.attempts + 1, position: i + 1,
     etaAt: start ? queueEta(start, i + 1, st.maxConcurrent, avg).toISOString() : null, callback: !!lead.nextCallAt,
   }));
-  return { items, eligible: ok.length, pending: pending.n, avgCallSec: avg, maxConcurrent: st.maxConcurrent, startAt: start?.toISOString() ?? null, paused };
+  return { items, eligible: once.length, pending: pending.n, avgCallSec: avg, maxConcurrent: st.maxConcurrent, startAt: start?.toISOString() ?? null, paused };
 }
 
 // ---------- aggregates ----------
@@ -324,6 +327,8 @@ export async function floorView(s: Session, now = new Date()) {
       upNext: queue.pending, eligible: queue.eligible,
     },
     queue: { avgCallSec: queue.avgCallSec, maxConcurrent: queue.maxConcurrent, startAt: queue.startAt, paused: queue.paused },
+    /** Lines in use of the system limit, and provider "busy" refusals in the last 24 h (Bulk call capacity, see lib/capacity.ts). */
+    capacity: { maxLines: settings.maxConcurrent, providerBusy24h: busySummary(settings.providerBusy, now).count },
     tiles, moreInQueue, booked, callbackList: callbacks, system,
   };
 }
