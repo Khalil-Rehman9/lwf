@@ -106,6 +106,12 @@ describe("agents:sync configures analysis and the post-call webhook", () => {
     expect(b.conversation_config.agent.prompt.built_in_tools.end_call).toMatchObject({ type: "system", name: "end_call", params: { system_tool_type: "end_call" } });
     expect(b.conversation_config.agent.prompt.tools.map((t) => t.name)).not.toContain("end_call");
   });
+  it("API body: tts.voice_id only when a voice is set, so an empty env never resets the dashboard voice", () => {
+    const base = { name: "Reconnect A", variant: "A" as const, prompt: "p", firstMessage: "f", tools: [], webhookUrl: "https://x.test/w" };
+    expect(buildAgentPayload({ ...base, voiceId: "voice_123" }).conversation_config.tts).toEqual({ voice_id: "voice_123" });
+    expect(buildAgentPayload({ ...base, voiceId: null }).conversation_config).not.toHaveProperty("tts");
+    expect(buildAgentPayload(base).conversation_config).not.toHaveProperty("tts");
+  });
   it("scripts: Reconnect name, no Alex, one goodbye then end_call; custom tool renamed to log_call_end", () => {
     for (const v of ["A", "B"] as const) {
       const { firstMessage, prompt } = loadScript(v);

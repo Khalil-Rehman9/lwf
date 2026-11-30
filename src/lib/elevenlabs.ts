@@ -26,6 +26,8 @@ export type AgentSpec = {
   name: string; variant: "A" | "B"; prompt: string; firstMessage: string; tools: ToolSpec[]; webhookUrl: string; existingAgentId?: string | null;
   /** Workspace post-call webhook to attach to the agent. null = leave the workspace default alone (never send null: that would switch the webhook off). */
   postCallWebhookId?: string | null; dataCollection?: Record<string, DataCollectionItem>;
+  /** ElevenLabs voice for the agent (ELEVENLABS_VOICE_ID). null = leave the voice set in the dashboard alone. */
+  voiceId?: string | null;
 };
 export type WebhookSetup = { webhookId: string | null; created: boolean; manualStep: string | null };
 export type ToolSpec = { name: string; description: string; url: string; secretHeader: string; secret: string; properties: Record<string, { type: string; description: string }>; required: string[] };
@@ -165,7 +167,9 @@ export function buildAgentPayload(s: AgentSpec) {
   // end_call is ElevenLabs' built-in system tool: the only thing that actually hangs up. API-created agents do not get it by default,
   // so without it the agent keeps saying goodbye until the homeowner hangs up.
   const built_in_tools = { end_call: { type: "system", name: "end_call", description: END_CALL_WHEN, params: { system_tool_type: "end_call" } } };
-  const conversation_config = { agent: { first_message: s.firstMessage, prompt: { prompt: s.prompt, tools, built_in_tools } } };
+  const conversation_config: { agent: { first_message: string; prompt: { prompt: string; tools: typeof tools; built_in_tools: typeof built_in_tools } }; tts?: { voice_id: string } } =
+    { agent: { first_message: s.firstMessage, prompt: { prompt: s.prompt, tools, built_in_tools } } };
+  if (s.voiceId) conversation_config.tts = { voice_id: s.voiceId };
   const platform_settings: Record<string, unknown> = {};
   if (s.dataCollection && Object.keys(s.dataCollection).length) platform_settings.data_collection = s.dataCollection;
   if (s.postCallWebhookId) platform_settings.workspace_overrides = { webhooks: { post_call_webhook_id: s.postCallWebhookId, events: ["transcript", "call_initiation_failure"], transcript_format: "json" } };
