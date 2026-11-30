@@ -45,6 +45,7 @@ export const DATA_COLLECTION: Record<string, DataCollectionItem> = {
 
 /** ElevenLabs default (premade) female voices, usable in any workspace. ELEVENLABS_VOICE_ID takes one of these names or any voice_id. */
 export const FEMALE_VOICES = {
+  hope: "tnSpp4vdxKPjI9w0GnoV", // Voice Library "Hope - upbeat and clear", American, conversational; best with the V4 model
   sarah: "EXAVITQu4vr4xnSDxMaL", // American, mature, reassuring, confident
   bella: "hpp4J3VqNfWAUOO0d1Us", // American, professional, bright, warm
   laura: "FGY2WhTYpPnrIDTdsKH5", // American, young, enthusiastic
@@ -53,9 +54,9 @@ export const FEMALE_VOICES = {
   alice: "Xb7hH8MSUJpSbSDYk0k2", // British, clear, friendly
   lily: "pFZP5JQG7iQjIQuC4Bku", // British, velvety, warm
 } as const;
-/** Default agent voice: Jessica (chosen after test calls, 2026-12-01); the agent introduces itself as Jessica. */
-export const AGENT_VOICE_ID = FEMALE_VOICES.jessica;
-/** Name from FEMALE_VOICES (any case) or a raw voice_id; empty = Jessica. */
+/** Default agent voice: Hope (test agent F won, 2026-12-01); the agent still introduces itself as Jessica. */
+export const AGENT_VOICE_ID = FEMALE_VOICES.hope;
+/** Name from FEMALE_VOICES (any case) or a raw voice_id; empty = Hope. */
 export function resolveVoiceId(value: string | null | undefined): string {
   const v = value?.trim();
   if (!v) return AGENT_VOICE_ID;

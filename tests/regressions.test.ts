@@ -112,10 +112,10 @@ describe("agents:sync configures analysis and the post-call webhook", () => {
     expect(buildAgentPayload({ ...base, voiceId: null }).conversation_config).not.toHaveProperty("tts");
     expect(buildAgentPayload(base).conversation_config).not.toHaveProperty("tts");
   });
-  it("voice: empty env = Jessica, a female voice name maps to its id, anything else is a raw voice_id", async () => {
+  it("voice: empty env = Hope, a female voice name maps to its id, anything else is a raw voice_id", async () => {
     const { resolveVoiceId, FEMALE_VOICES } = await import("@/agents/sync");
-    expect(resolveVoiceId("")).toBe("cgSgspJ2msm6clMCkdW9");
-    expect(resolveVoiceId(undefined)).toBe(FEMALE_VOICES.jessica);
+    expect(resolveVoiceId("")).toBe("tnSpp4vdxKPjI9w0GnoV");
+    expect(resolveVoiceId(undefined)).toBe(FEMALE_VOICES.hope);
     expect(resolveVoiceId(" Matilda ")).toBe(FEMALE_VOICES.matilda);
     expect(resolveVoiceId("customVoiceId123")).toBe("customVoiceId123");
   });
