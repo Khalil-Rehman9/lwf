@@ -43,8 +43,24 @@ export const DATA_COLLECTION: Record<string, DataCollectionItem> = {
   mobile_number: { type: "string", description: "The mobile number the homeowner gave for texting, digits only. Empty if none was given." },
 };
 
-/** ElevenLabs default voice "Sarah" (mature, reassuring, American). ELEVENLABS_VOICE_ID overrides it. */
-export const AGENT_VOICE_ID = "EXAVITQu4vr4xnSDxMaL";
+/** ElevenLabs default (premade) female voices, usable in any workspace. ELEVENLABS_VOICE_ID takes one of these names or any voice_id. */
+export const FEMALE_VOICES = {
+  sarah: "EXAVITQu4vr4xnSDxMaL", // American, mature, reassuring, confident
+  bella: "hpp4J3VqNfWAUOO0d1Us", // American, professional, bright, warm
+  laura: "FGY2WhTYpPnrIDTdsKH5", // American, young, enthusiastic
+  jessica: "cgSgspJ2msm6clMCkdW9", // American, young, playful, warm
+  matilda: "XrExE9yKIg1WjnnlVkGX", // American, professional alto
+  alice: "Xb7hH8MSUJpSbSDYk0k2", // British, clear, friendly
+  lily: "pFZP5JQG7iQjIQuC4Bku", // British, velvety, warm
+} as const;
+/** Default agent voice: Sarah. */
+export const AGENT_VOICE_ID = FEMALE_VOICES.sarah;
+/** Name from FEMALE_VOICES (any case) or a raw voice_id; empty = Sarah. */
+export function resolveVoiceId(value: string | null | undefined): string {
+  const v = value?.trim();
+  if (!v) return AGENT_VOICE_ID;
+  return FEMALE_VOICES[v.toLowerCase() as keyof typeof FEMALE_VOICES] ?? v;
+}
 
 /** Create or update both agents, hash the prompt and record a new active AgentVersion when anything changed. */
 export async function syncAgents(actor = "agents:sync") {
@@ -53,7 +69,7 @@ export async function syncAgents(actor = "agents:sync") {
   const out: { variant: "A" | "B"; version: string; changed: boolean; agentId: string }[] = [];
   const webhookUrl = publicUrl("/api/webhooks/elevenlabs");
   const webhook = await getEleven().ensurePostCallWebhook(webhookUrl);
-  const voiceId = env("ELEVENLABS_VOICE_ID") || AGENT_VOICE_ID;
+  const voiceId = resolveVoiceId(env("ELEVENLABS_VOICE_ID"));
   for (const variant of ["A", "B"] as const) {
     const { firstMessage, prompt } = loadScript(variant);
     const tools = toolSpecs(variant, secret);
