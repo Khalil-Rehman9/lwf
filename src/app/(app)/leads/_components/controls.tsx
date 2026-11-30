@@ -2,6 +2,7 @@
 /** Leads client controls: number reveal, flag switches, Call… menu, row selection + bulk bar (Bulk call, Suppress, DNC), auto-submitting filter selects. Every write goes through the existing server actions. */
 import Link from "next/link";
 import { createContext, useContext, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Ban, ChevronDown, Loader2, Phone, PhoneOutgoing, X } from "lucide-react";
 import { BulkCallModal, type BulkPick } from "@/app/(app)/campaigns/_components/new-campaign";
@@ -133,6 +134,8 @@ export function AllCheck({ ids }: { ids: string[] }) {
 function BulkBar({ canSuppress, canDnc, bulkCall }: { canSuppress: boolean; canDnc: boolean; bulkCall: BulkCallCtx | null }) {
   const s = useContext(SelCtx)!; const [pending, start] = useTransition(); const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null); const router = useRouter();
   const [all, setAll] = useState(false); const [pick, setPick] = useState<BulkPick | null>(null);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setSlot(document.getElementById(BULK_SLOT_ID)); }, []);
   const n = s.ids.size;
   const pageAll = !!bulkCall && bulkCall.pageIds.length > 0 && bulkCall.pageIds.every((i) => s.ids.has(i));
   useEffect(() => { if (n > 0) setMsg(null); if (!pageAll) setAll(false); }, [n, pageAll]);
@@ -146,8 +149,8 @@ function BulkBar({ canSuppress, canDnc, bulkCall }: { canSuppress: boolean; canD
     const fd = new FormData(); fd.set("op", op); fd.set("ids", [...s.ids].join(","));
     start(async () => { const r = await bulkLeadsAction(fd); setMsg(r.ok ? { ok: true, text: r.message ?? "Done." } : { ok: false, text: r.error }); if (r.ok) { s.clear(); router.refresh(); } });
   };
-  return (
-    <div role="region" aria-label="Bulk actions" className="sticky bottom-3 z-20 mx-auto mt-3 flex w-fit max-w-full flex-wrap items-center gap-2 rounded-full bg-rc-ink py-1.5 pl-4 pr-1.5 text-[13px] text-rc-on-ink shadow-rc-pop animate-[rc-rise_.25s_var(--rc-ease-enter)_both]">
+  const bar = (
+    <div role="region" aria-label="Bulk actions" className="flex w-fit max-w-full flex-wrap items-center gap-2 rounded-[18px] bg-rc-ink py-1.5 pl-4 pr-1.5 sm:rounded-full text-[13px] text-rc-on-ink animate-[rc-fade_.2s_var(--rc-ease-enter)_both]">
       {n > 0 ? <span className="rc-num">{all && bulkCall ? `All ${bulkCall.total.toLocaleString("en-US")} matching` : `${n} selected`}</span> : <span role={msg?.ok ? "status" : "alert"} className={msg?.ok ? "text-[#9EDBB5]" : "text-[#F2A7A2]"}>{msg?.text}</span>}
       {n > 0 && <>
         {canAll && (all
@@ -163,7 +166,11 @@ function BulkBar({ canSuppress, canDnc, bulkCall }: { canSuppress: boolean; canD
       <button type="button" aria-label={n > 0 ? "Clear selection" : "Dismiss"} onClick={() => { s.clear(); setMsg(null); }} className="flex size-[30px] items-center justify-center rounded-full hover:bg-white/15"><X className="size-4" aria-hidden="true" /></button>
     </div>
   );
+  // Shown in the page header (next to Upload leads) when the page gives a slot; inline under the table otherwise.
+  return slot ? createPortal(bar, slot) : <div className="mt-3 flex justify-center">{bar}</div>;
 }
+/** Where the Leads page wants the bulk bar: an element with this id in its header. */
+const BULK_SLOT_ID = "leads-bulk-slot"; // same id as the slot in leads/page.tsx
 
 /** Pill-shaped native select that submits its form on change (filters live in the URL). */
 export function FilterSelect({ name, label, value, options }: { name: string; label: string; value: string; options: { value: string; label: string }[] }) {
