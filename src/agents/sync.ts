@@ -43,6 +43,9 @@ export const DATA_COLLECTION: Record<string, DataCollectionItem> = {
   mobile_number: { type: "string", description: "The mobile number the homeowner gave for texting, digits only. Empty if none was given." },
 };
 
+/** ElevenLabs default voice "Sarah" (mature, reassuring, American). ELEVENLABS_VOICE_ID overrides it. */
+export const AGENT_VOICE_ID = "EXAVITQu4vr4xnSDxMaL";
+
 /** Create or update both agents, hash the prompt and record a new active AgentVersion when anything changed. */
 export async function syncAgents(actor = "agents:sync") {
   const secret = env("AGENT_TOOL_SECRET");
@@ -50,7 +53,7 @@ export async function syncAgents(actor = "agents:sync") {
   const out: { variant: "A" | "B"; version: string; changed: boolean; agentId: string }[] = [];
   const webhookUrl = publicUrl("/api/webhooks/elevenlabs");
   const webhook = await getEleven().ensurePostCallWebhook(webhookUrl);
-  const voiceId = env("ELEVENLABS_VOICE_ID") || null;
+  const voiceId = env("ELEVENLABS_VOICE_ID") || AGENT_VOICE_ID;
   for (const variant of ["A", "B"] as const) {
     const { firstMessage, prompt } = loadScript(variant);
     const tools = toolSpecs(variant, secret);
