@@ -13,7 +13,9 @@ import { createCampaignAction, previewCampaignAction, type PreviewData } from "@
 const REASON: Record<string, string> = { dnc: "Do not call", landline_script_a: "Landline", no_consent: "No consent", suppressed: "Suppressed", max_attempts: "No tries left", invalid_phone: "Invalid phone number", do_not_mail: "Do Not Mail" };
 type Form = { name: string; zips: string[]; cities: string[]; mode: "A" | "B" | "AB_alternate"; tries: number; cellOnly: boolean; excludeDnm: boolean; start: boolean; maxLines: string; maxPerMinute: string };
 /** Leads picked on the Leads page: explicit ids, or the Leads URL filters ("all matching"). */
-export type BulkPick = { ids?: string[]; query?: string; count: number };
+/** Leads picked on the Leads page: exact ids, or the page filters (`query`), optionally only the first `limit` callable ones. */
+export type BulkPick = { ids?: string[]; query?: string; limit?: number; count: number };
+const bulkText = (b: BulkPick) => b.ids ? `${b.count.toLocaleString("en-US")} selected lead${b.count === 1 ? "" : "s"}` : b.limit ? `Next ${b.count.toLocaleString("en-US")} callable leads matching your filters` : `All ${b.count.toLocaleString("en-US")} leads matching your filters`;
 
 export function NewCampaignModal({ cities, systemLines }: { cities: { city: string; n: number }[]; systemLines: number }) {
   return <UrlModal panel="new" title="New campaign" sub="Saved as a draft until you start it." width={900}><NewCampaignPanel cities={cities} systemLines={systemLines} /></UrlModal>;
@@ -38,7 +40,7 @@ function Steps({ cities, bulk, systemLines, onClose }: { cities: { city: string;
     d.set("name", x.name.trim()); d.set("zips", x.zips.join(",")); d.set("cities", x.cities.join(",")); d.set("variantMode", x.mode); d.set("maxAttempts", String(x.tries));
     if (x.cellOnly) d.set("cellOnly", "on"); if (x.excludeDnm) d.set("excludeDoNotMail", "on"); if (x.start) d.set("start", "on");
     d.set("maxLines", x.maxLines); d.set("maxPerMinute", x.maxPerMinute);
-    if (bulk?.ids) d.set("leadIds", bulk.ids.join(",")); else if (bulk?.query !== undefined) d.set("leadQuery", bulk.query);
+    if (bulk?.ids) d.set("leadIds", bulk.ids.join(",")); else if (bulk?.query !== undefined) { d.set("leadQuery", bulk.query); if (bulk.limit) d.set("leadLimit", String(bulk.limit)); }
     return d;
   };
   const addZip = () => { const z = zip.trim(); if (/^\d{5}$/.test(z) && !f.zips.includes(z)) set("zips", [...f.zips, z]); setZip(""); };
@@ -81,7 +83,7 @@ function Steps({ cities, bulk, systemLines, onClose }: { cities: { city: string;
             </label>
             {bulk ? (
               <div className="rounded-rc-card border border-rc-border bg-rc-subtle px-3 py-2.5 text-[13px]">
-                <span className="font-medium">{bulk.ids ? `${bulk.count.toLocaleString("en-US")} selected lead${bulk.count === 1 ? "" : "s"}` : `All ${bulk.count.toLocaleString("en-US")} leads matching your filters`}</span>
+                <span className="font-medium">{bulkText(bulk)}</span>
                 <span className="block text-xs text-rc-muted">Picked on Leads. Booked and removed leads are left out; the next step shows who can be called.</span>
               </div>
             ) : <>
@@ -139,7 +141,7 @@ function Steps({ cities, bulk, systemLines, onClose }: { cities: { city: string;
           <div className="grid gap-5 px-5 py-4 md:grid-cols-[1fr_300px]">
             <div className="flex flex-col gap-3">
               <dl className="m-0 divide-y divide-rc-border-soft rounded-rc-card border border-rc-border text-[13px]">
-                {([["Name", f.name || "—"], ...(bulk ? [["Leads", bulk.ids ? `${bulk.count} selected` : `All ${bulk.count} matching`]] : [["ZIP codes", f.zips.join(", ") || "All"], ["Cities", f.cities.join(", ") || "All"]]), ["Pace", paceText(f.maxLines, f.maxPerMinute, systemLines)], ["Script", f.mode === "AB_alternate" ? "A/B alternate" : `${f.mode} only`], ["Max tries per lead", String(f.tries)], ["Cell numbers only", f.cellOnly ? "Yes" : "No"], ["Do Not Mail leads", f.excludeDnm ? "Excluded" : "Included"]] as [string, string][]).map(([k, v]) => (
+                {([["Name", f.name || "—"], ...(bulk ? [["Leads", bulk.ids ? `${bulk.count} selected` : bulk.limit ? `Next ${bulk.count} callable` : `All ${bulk.count} matching`]] : [["ZIP codes", f.zips.join(", ") || "All"], ["Cities", f.cities.join(", ") || "All"]]), ["Pace", paceText(f.maxLines, f.maxPerMinute, systemLines)], ["Script", f.mode === "AB_alternate" ? "A/B alternate" : `${f.mode} only`], ["Max tries per lead", String(f.tries)], ["Cell numbers only", f.cellOnly ? "Yes" : "No"], ["Do Not Mail leads", f.excludeDnm ? "Excluded" : "Included"]] as [string, string][]).map(([k, v]) => (
                   <div key={k} className="flex justify-between gap-3 px-3 py-2"><dt className="text-rc-muted">{k}</dt><dd className="m-0 text-right">{v}</dd></div>
                 ))}
               </dl>

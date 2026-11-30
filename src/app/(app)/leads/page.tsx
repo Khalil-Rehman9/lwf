@@ -83,7 +83,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
       {!data ? (
         <div role="alert" className="rounded-rc-card border border-rc-danger-tint bg-rc-danger-tint px-4 py-3 text-sm text-rc-danger-strong">Could not load leads. Refresh the page.</div>
       ) : (
-        <Selection canSuppress={manage} canDnc={dncAdd} bulkCall={bulkCall ? { pageIds: data.rows.map((r) => r.id), total: data.total, query: leadQuery, systemLines: st?.settings.maxConcurrent ?? 3 } : null}>
+        <Selection canSuppress={manage} canDnc={dncAdd} bulkCall={bulkCall ? { pageIds: data.rows.map((r) => r.id), total: data.total, callable: data.counts.callable, query: leadQuery, systemLines: st?.settings.maxConcurrent ?? 3 } : null}>
           <DataTable label="Leads" footer={<TablePager page={data.page} pageSize={PAGE_SIZE} total={data.total} hrefFor={(p) => withParam(PATH, sp, "page", String(p))} />}>
             <thead><tr>
               {selectable && <Th className="w-8 !pr-0"><AllCheck ids={data.rows.map((r) => r.id)} /></Th>}

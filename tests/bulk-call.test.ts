@@ -113,6 +113,14 @@ describe("bulk call from Leads", () => {
     expect(r.total).toBe(2); expect(r.ids.sort()).toEqual(hit.map((l) => l.id).sort());
     expect((await leadIdsForFilters(op, f, 1)).ids).toHaveLength(1);
   });
+
+  it("'call next N' takes the oldest callable leads only", async () => {
+    await mkLead({ status: "booked", createdAt: new Date(1000) });
+    const ok = [await mkLead({ createdAt: new Date(2000) }), await mkLead({ createdAt: new Date(3000) }), await mkLead({ createdAt: new Date(4000) })];
+    const r = await leadIdsForFilters(op, { ...leadFiltersFromParams(() => ""), tab: "callable" }, 2);
+    expect(r.ids).toEqual(ok.slice(0, 2).map((l) => l.id));
+    expect(r.total).toBe(3);
+  });
 });
 
 describe("capacity", () => {
