@@ -111,14 +111,14 @@ const handlers: { [K in ToolName]: (ctx: Ctx, args: z.infer<(typeof schemas)[K]>
     if (!fresh.mobileCaptured) return { ok: false, error: "no_mobile", message: "I need the mobile number first." };
     const s = await getSettings();
     // The template carries both links; never send (or log as sent) a text with a hole in it.
-    if (!s.infoLink?.trim() || !s.bookingLink?.trim()) return { ok: false, error: "links_not_configured", message: "The text did not go out. Do not say it was sent or will come later, and do not say anyone will contact them. Say only: I've noted that, and carry on with the call." };
+    if (!s.infoLink?.trim() || !s.bookingLink?.trim()) return { ok: false, error: "links_not_configured", message: "The text did not go out. Do not say it was sent or will come later, and do not say anyone will contact them. Say only: Okay, I'll skip the text for now, and carry on with the call." };
     // TEST: the same team test number that was dialed receives the text.
     const to = call.mode === "test" ? call.dialedNumber : fresh.mobileCaptured;
     const body = renderSummarySms({ firstName: fresh.firstNames[0], infoLink: s.infoLink, bookingLink: s.bookingLink });
     const r = await sendSms({ callId: call.id, leadId: fresh.id, to, body, leadPhone: fresh.phoneE164, idempotencyKey: `sms:${call.id}:summary` });
     if (r.status === "failed") return { ok: false, error: r.reason ?? "failed", message: "I was not able to send the text." };
     // Only a text that was actually handed to the provider counts. logged_only (SMS off or kill switch) sent nothing: no text_sent outcome, no promise of a queued text.
-    if (!SENT_STATUSES.includes(r.status)) return { ok: true, textSent: false, smsStatus: r.status, message: "The text did not go out. Do not say it was sent, is on its way or will come later, and do not say anyone will contact them. Say only: I've noted that." };
+    if (!SENT_STATUSES.includes(r.status)) return { ok: true, textSent: false, smsStatus: r.status, message: "The text did not go out. Do not say it was sent, is on its way or will come later, and do not say anyone will contact them. Say only: Okay, I'll skip the text for now." };
     await setOutcome(call.id, "text_sent", "tool");
     return { ok: true, textSent: true, smsStatus: r.status, message: "The text is on its way." };
   },

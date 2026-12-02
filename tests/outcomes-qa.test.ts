@@ -128,7 +128,7 @@ describe("agent scripts and variables", () => {
   it("Script A says the text is on its way only when textSent is true, otherwise one neutral sentence and no promise", () => {
     const a = loadScript("A").prompt;
     expect(a).toMatch(/Only if it answers textSent true, tell them the text is on its way/);
-    expect(a).toMatch(/If textSent is false or the tool fails, do not say a text was sent, is on its way or will come later, and do not say anyone will contact them: say only "I've noted that"/);
+    expect(a).toMatch(/If textSent is false or the tool fails, do not say a text was sent, is on its way or will come later, and do not say anyone will contact them: say only "Okay, I'll skip the text for now"/);
     expect(a).not.toMatch(/Call send_sms_summary\. Tell them the text is on its way/);
     expect(a, "no number: skip the text and still offer the slots").toMatch(/skip the text and go to step 4/);
     expect(toolSpecs("A", "s").find((t) => t.name === "send_sms_summary")!.description).toMatch(/textSent true only when the text really went out/);

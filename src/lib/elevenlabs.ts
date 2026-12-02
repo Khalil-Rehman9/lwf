@@ -171,12 +171,12 @@ export const END_CALL_WHEN = "Ends the call and speaks the message you give it. 
 /**
  * Realism and latency settings sent on every sync (DECISIONS "Natural voice and sales script"). Field names from the agents create/update schema, read 2026-12-01:
  * v4 Turbo with expressive mode (the model may add tags like [laughs]); ElevenLabs normalises numbers so "4 1 2 3" is read digit by digit;
- * speculative turn starts the reply while the homeowner pauses and a short filler covers a slow model; a quiet office behind the voice; a little temperature so phrasing varies.
+ * speculative turn starts the reply while the homeowner pauses and a short filler covers a slow model, and patient turn eagerness waits a beat longer before taking the turn (2 Dec 2026: the agent felt rushed); a quiet office behind the voice; a little temperature so phrasing varies.
  * Audio formats stay at the platform default: the Twilio integration configures the phone number itself.
  */
 export const AGENT_TUNING = {
   tts: { model_id: "eleven_v4_turbo", expressive_mode: true, text_normalisation_type: "elevenlabs" },
-  turn: { turn_timeout: 6, turn_eagerness: "normal", speculative_turn: true, soft_timeout_config: { timeout_seconds: 3, message: "Mm-hm...", use_llm_generated_message: false } },
+  turn: { turn_timeout: 6, turn_eagerness: "patient", speculative_turn: true, soft_timeout_config: { timeout_seconds: 3, message: "Mm-hm...", use_llm_generated_message: false } },
   conversation: { background_sound: { source_type: "preset", source_id: "office2", volume: 0.08, crossfade_loop: true } },
   temperature: 0.4,
 } as const;

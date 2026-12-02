@@ -110,7 +110,7 @@ describe("agents:sync configures analysis and the post-call webhook", () => {
     const base = { name: "Reconnect A", variant: "A" as const, prompt: "p", firstMessage: "f", tools: [], webhookUrl: "https://x.test/w" };
     const c = buildAgentPayload({ ...base, voiceId: "voice_123", llm: "gpt-6-luna" }).conversation_config;
     expect(c.tts).toMatchObject({ voice_id: "voice_123", model_id: "eleven_v4_turbo", expressive_mode: true, text_normalisation_type: "elevenlabs" });
-    expect(c.turn).toMatchObject({ speculative_turn: true, turn_eagerness: "normal", soft_timeout_config: { timeout_seconds: 3, use_llm_generated_message: false } });
+    expect(c.turn).toMatchObject({ speculative_turn: true, turn_eagerness: "patient", soft_timeout_config: { timeout_seconds: 3, use_llm_generated_message: false } });
     expect(c.conversation.background_sound).toMatchObject({ source_type: "preset", source_id: "office2", crossfade_loop: true }); expect(c.conversation.background_sound.volume).toBeLessThanOrEqual(0.15);
     expect(c.agent.prompt).toMatchObject({ llm: "gpt-6-luna", temperature: 0.4 });
     expect(buildAgentPayload({ ...base, voiceId: null }).conversation_config.tts).not.toHaveProperty("voice_id");

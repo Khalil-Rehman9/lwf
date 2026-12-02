@@ -128,7 +128,7 @@ describe("send_sms_summary", () => {
     const lead = await mkLead(); const c = await mkCall(lead); const conv = c.elevenConversationId!;
     expect((await T("send_sms_summary", conv)).body).toMatchObject({ ok: false, error: "no_mobile" });
     await T("capture_mobile_number", conv, { number: "818-555-0987" });
-    const r = await T("send_sms_summary", conv); expect(r.body).toMatchObject({ ok: true, smsStatus: "logged_only", textSent: false }); expect(String(r.body.message)).toMatch(/Say only: I've noted that/); expect(String(r.body.message), "no promise of a text or contact").not.toMatch(/shortly|team will|follow up/i); expect(String(r.body.message)).not.toMatch(/queued/i);
+    const r = await T("send_sms_summary", conv); expect(r.body).toMatchObject({ ok: true, smsStatus: "logged_only", textSent: false }); expect(String(r.body.message)).toMatch(/Say only: Okay, I'll skip the text for now/); expect(String(r.body.message), "no promise of a text or contact").not.toMatch(/shortly|team will|follow up/i); expect(String(r.body.message)).not.toMatch(/queued/i);
     const [sms] = await db.select().from(schema.sms); expect(sms.to).toBe(TEST_NUMBERS[0]); expect(sms.body).toContain("Reply STOP"); expect(sms.body).toContain("https://lwf.example/book");
     expect(sms.status).toBe("logged_only"); expect(mockTwilio.sent).toHaveLength(0); expect(await callOf(c.id)).toMatchObject({ outcome: null, outcomeSource: null }); // nothing was sent: no text_sent
     const lb = await mkLead(); const cb = await mkCall(lb, { variant: "B" });
