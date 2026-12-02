@@ -123,7 +123,7 @@ export async function dialReserved(r: Extract<Reserved, { ok: true }>, now: Date
     const phoneNumberId = env("ELEVENLABS_PHONE_NUMBER_ID") ?? (envFlags().mock ? "mock_phone" : null);
     if (!agentId || !phoneNumberId) throw new ProviderNotConfigured("agent or phone number not configured");
     const slots = (Array.isArray(call.offeredSlots) ? (call.offeredSlots as string[]) : []).map((s) => new Date(s));
-    const vars = buildDynamicVariables({ ownerNames: lead.ownerNames, firstNames: lead.firstNames, city: lead.city, variant: call.variant, slots, callbackNumber: settings.callbackNumber, isTest: call.mode === "test" });
+    const vars = buildDynamicVariables({ ownerNames: lead.ownerNames, firstNames: lead.firstNames, city: lead.city, variant: call.variant, slots, callbackNumber: settings.callbackNumber, isTest: call.mode === "test", dialedNumber: call.dialedNumber });
     const res = await getEleven().outboundCall({ agentId, phoneNumberId, toNumber: call.dialedNumber, dynamicVariables: { ...vars, call_ref: call.id }, idempotencyKey: call.idempotencyKey });
     await advanceStatus(call.id, "dialing", { twilioCallSid: res.callSid, elevenConversationId: res.conversationId, agentVersionId: versionId, startedAt: now }, db, now);
     if (call.campaignId) await db.update(schema.campaignLead).set({ state: "dialing" }).where(and(eq(schema.campaignLead.campaignId, call.campaignId), eq(schema.campaignLead.leadId, lead.id), eq(schema.campaignLead.state, "queued")));
@@ -211,7 +211,7 @@ export async function startSeed(s: Session, persona: Persona, variant: "A" | "B"
   try {
     const { agentId, versionId } = await agentFor(variant);
     if (!agentId) throw new Error("agent not configured");
-    const vars = buildDynamicVariables({ ownerNames: lead.ownerNames, firstNames: lead.firstNames, city: lead.city, variant, slots: r.slots, callbackNumber: r.settings.callbackNumber, isTest: true });
+    const vars = buildDynamicVariables({ ownerNames: lead.ownerNames, firstNames: lead.firstNames, city: lead.city, variant, slots: r.slots, callbackNumber: r.settings.callbackNumber, isTest: true, dialedNumber: SEED_PHONES[persona] });
     await db.update(schema.call).set({ dialedNumber: "simulated", startedAt: now, agentVersionId: versionId, status: "in_progress", answeredAt: now }).where(eq(schema.call.id, r.call.id));
     const conv = await getEleven().simulateConversation(agentId, persona, vars);
     await db.update(schema.call).set({ elevenConversationId: conv.conversationId }).where(eq(schema.call.id, r.call.id));

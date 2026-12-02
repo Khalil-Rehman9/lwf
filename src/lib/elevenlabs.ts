@@ -28,6 +28,8 @@ export type AgentSpec = {
   postCallWebhookId?: string | null; dataCollection?: Record<string, DataCollectionItem>;
   /** ElevenLabs voice for the agent (ELEVENLABS_VOICE_ID). null = leave the voice set in the dashboard alone. */
   voiceId?: string | null;
+  /** LLM id for conversation_config.agent.prompt.llm (ELEVENLABS_LLM). null = leave the dashboard choice alone. */
+  llm?: string | null;
 };
 export type WebhookSetup = { webhookId: string | null; created: boolean; manualStep: string | null };
 export type ToolSpec = { name: string; description: string; url: string; secretHeader: string; secret: string; properties: Record<string, { type: string; description: string }>; required: string[] };
@@ -158,6 +160,20 @@ export class RealEleven implements ElevenClient {
 }
 
 export const END_CALL_WHEN = "End the call right after your single goodbye: when the booking or callback is confirmed, the homeowner declined, asked to be removed, said goodbye or thanks, or it is a voicemail. Never wait for another goodbye.";
+/**
+ * Realism and latency settings sent on every sync (DECISIONS "Natural voice and sales script"). Field names from the agents create/update schema, read 2026-12-01:
+ * v4 Turbo with expressive mode (the model may add tags like [laughs]); ElevenLabs normalises numbers so "4 1 2 3" is read digit by digit;
+ * speculative turn starts the reply while the homeowner pauses and a short filler covers a slow model; a quiet office behind the voice; a little temperature so phrasing varies.
+ * Audio formats stay at the platform default: the Twilio integration configures the phone number itself.
+ */
+export const AGENT_TUNING = {
+  tts: { model_id: "eleven_v4_turbo", expressive_mode: true, text_normalisation_type: "elevenlabs" },
+  turn: { turn_timeout: 6, turn_eagerness: "normal", speculative_turn: true, soft_timeout_config: { timeout_seconds: 3, message: "Mm-hm...", use_llm_generated_message: false } },
+  conversation: { background_sound: { source_type: "preset", source_id: "office2", volume: 0.08, crossfade_loop: true } },
+  temperature: 0.4,
+} as const;
+/** Recommended starting point in the ElevenLabs prompting guide (2026-12). Override with ELEVENLABS_LLM. */
+export const DEFAULT_LLM = "gpt-6-luna";
 /** Body for agent create (POST) and update (PATCH). Exported for tests. */
 export function buildAgentPayload(s: AgentSpec) {
   const tools = s.tools.map((t) => ({
@@ -167,9 +183,11 @@ export function buildAgentPayload(s: AgentSpec) {
   // end_call is ElevenLabs' built-in system tool: the only thing that actually hangs up. API-created agents do not get it by default,
   // so without it the agent keeps saying goodbye until the homeowner hangs up.
   const built_in_tools = { end_call: { type: "system", name: "end_call", description: END_CALL_WHEN, params: { system_tool_type: "end_call" } } };
-  const conversation_config: { agent: { first_message: string; prompt: { prompt: string; tools: typeof tools; built_in_tools: typeof built_in_tools } }; tts?: { voice_id: string } } =
-    { agent: { first_message: s.firstMessage, prompt: { prompt: s.prompt, tools, built_in_tools } } };
-  if (s.voiceId) conversation_config.tts = { voice_id: s.voiceId };
+  const conversation_config = {
+    agent: { first_message: s.firstMessage, prompt: { prompt: s.prompt, tools, built_in_tools, temperature: AGENT_TUNING.temperature, ...(s.llm ? { llm: s.llm } : {}) } },
+    tts: { ...AGENT_TUNING.tts, ...(s.voiceId ? { voice_id: s.voiceId } : {}) }, // no voice_id = keep the dashboard voice
+    turn: { ...AGENT_TUNING.turn }, conversation: { ...AGENT_TUNING.conversation },
+  };
   const platform_settings: Record<string, unknown> = {};
   if (s.dataCollection && Object.keys(s.dataCollection).length) platform_settings.data_collection = s.dataCollection;
   if (s.postCallWebhookId) platform_settings.workspace_overrides = { webhooks: { post_call_webhook_id: s.postCallWebhookId, events: ["transcript", "call_initiation_failure"], transcript_format: "json" } };

@@ -184,7 +184,8 @@ describe("read models on the DB", () => {
   });
 
   it("Calls to make: pending rows of running campaigns only; Skip takes one out (operator yes, viewer no)", async () => {
-    const a = await mkLead({ ownerNames: "Queue A" }); const b = await mkLead({ ownerNames: "Queue B" });
+    // Explicit creation times: two inserts can share a millisecond, and the queue's JS tie-break only sees milliseconds (then falls back to the random id).
+    const a = await mkLead({ ownerNames: "Queue A", createdAt: new Date(NOW.getTime() - 120_000) }); const b = await mkLead({ ownerNames: "Queue B", createdAt: new Date(NOW.getTime() - 60_000) });
     const k = await createCampaign(op, { name: "Run", start: true });
     await createCampaign(op, { name: "Draft" });
     const q = await queueView(op, {}, NOW);

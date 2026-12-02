@@ -3,7 +3,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { and, desc, eq } from "drizzle-orm";
 import { db, schema, sql } from "@/db";
-import { getEleven, type DataCollectionItem, type ToolSpec } from "@/lib/elevenlabs";
+import { getEleven, AGENT_TUNING, DEFAULT_LLM, type DataCollectionItem, type ToolSpec } from "@/lib/elevenlabs";
 import { sha256 } from "@/lib/util";
 import { env } from "@/lib/env";
 import { publicUrl } from "@/lib/twilio";
@@ -71,13 +71,15 @@ export async function syncAgents(actor = "agents:sync") {
   const webhookUrl = publicUrl("/api/webhooks/elevenlabs");
   const webhook = await getEleven().ensurePostCallWebhook(webhookUrl);
   const voiceId = resolveVoiceId(env("ELEVENLABS_VOICE_ID"));
+  const llm = env("ELEVENLABS_LLM") ?? DEFAULT_LLM;
   for (const variant of ["A", "B"] as const) {
     const { firstMessage, prompt } = loadScript(variant);
     const tools = toolSpecs(variant, secret);
-    const promptHash = sha256(JSON.stringify({ firstMessage, prompt, tools: tools.map((x) => [x.name, x.description, x.properties]), dataCollection: DATA_COLLECTION, webhookId: webhook.webhookId, voiceId }));
+    // The tuning and the LLM are part of the hash, so changing either makes a new agent version and pushes the update.
+    const promptHash = sha256(JSON.stringify({ firstMessage, prompt, tools: tools.map((x) => [x.name, x.description, x.properties]), dataCollection: DATA_COLLECTION, webhookId: webhook.webhookId, voiceId, llm, tuning: AGENT_TUNING }));
     const [active] = await db.select().from(schema.agentVersion).where(and(eq(schema.agentVersion.variant, variant), eq(schema.agentVersion.active, true)));
     if (active && active.promptHash === promptHash) { out.push({ variant, version: active.version, changed: false, agentId: active.elevenAgentId ?? "" }); continue; }
-    const { agentId } = await getEleven().upsertAgent({ name: `Reconnect ${variant}`, variant, prompt, firstMessage, tools, webhookUrl, postCallWebhookId: webhook.webhookId, dataCollection: DATA_COLLECTION, voiceId, existingAgentId: active?.elevenAgentId ?? env(`ELEVENLABS_AGENT_ID_${variant}`) ?? null });
+    const { agentId } = await getEleven().upsertAgent({ name: `Reconnect ${variant}`, variant, prompt, firstMessage, tools, webhookUrl, postCallWebhookId: webhook.webhookId, dataCollection: DATA_COLLECTION, voiceId, llm, existingAgentId: active?.elevenAgentId ?? env(`ELEVENLABS_AGENT_ID_${variant}`) ?? null });
     const [last] = await db.select({ v: schema.agentVersion.version }).from(schema.agentVersion).where(eq(schema.agentVersion.variant, variant)).orderBy(desc(schema.agentVersion.createdAt)).limit(1);
     const version = `v${(last ? Number(last.v.replace(/\D/g, "")) : 0) + 1}`;
     await db.transaction(async (tx) => {

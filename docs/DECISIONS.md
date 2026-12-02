@@ -162,6 +162,16 @@
 - Capacity (Campaigns page, campaign detail, Floor "x of y lines"): lines, blockers, minutes and credits left, ElevenLabs plan tier, provider busy refusals (429/5xx, last 24 h, setting `providerBusy`), finish estimate = remaining leads once, avg slot of 7 days, calling hours only. No plan concurrency table is hard-coded: ElevenLabs does not return it, so busy refusals are the signal to lower Max concurrent.
 - A lead in two running campaigns shows once in the Floor queue (it is dialed once).
 
+## Natural voice and sales script (2026-12-01)
+
+Cause (61 s test-call recording): 0.7 to 1.3 s of dead air before every reply and one 4.3 s stall; the agent parroted a prompt instruction ("it's really just an idea worth a short conversation, nothing more"); it asked the homeowner to read out their own number while dialing that very number; "Tal Topel" came out as one word; the sync sent only a voice id, so TTS model, LLM, turn-taking and ambience were platform defaults.
+
+- `AGENT_TUNING` (`lib/elevenlabs.ts`) goes with every sync and is part of the version hash: TTS `eleven_v4_turbo` with expressive mode and ElevenLabs number normalisation; `speculative_turn` on, `turn_timeout` 6 s, soft-timeout filler "Mm-hm..." after 3 s; background preset `office2` at volume 0.08; temperature 0.4. Audio formats stay default (the Twilio integration configures the number). Field names read from the agents create schema on 2026-12-01.
+- LLM: `ELEVENLABS_LLM`, default `gpt-6-luna` (the prompting guide's starting point); `deepseek-v41-flash` or `gemini-3.5-flash-lite` for the lowest latency. Sent as `agent.prompt.llm` only when set.
+- New dynamic variables `dialed_last4` ("4 1 2 3", empty for simulations) and `lo_first_name` ("Tal"). The scripts default to the number being called ("I'll send it to this number, the one ending in ...") and call `capture_mobile_number` with "called"; the full name stays in the voicemail only.
+- Scripts rewritten as a short sales call: benefit-led hook, assumptive choice of two slots, one objection then one re-ask, expressive tags ([laughs], [sighs]) at most one per turn instead of typed "um". Every safety rule, limit and tool rule is unchanged (tests pin them).
+- Opener keeps the AI disclosure and the recording notice as one natural sentence ("Full disclosure, I'm an AI assistant and this call may be recorded"). Dropping the disclosure was requested and not done: spec 7.3 and 10 require it, QA `identified_as_ai` grades it, and undisclosed AI sales calls to California consumers carry legal risk. Decision for Vincent and the client (see table).
+
 ## Waiting for Vincent (not changed, spec gaps found in review)
 
 | Item | Question |
@@ -181,3 +191,4 @@
 | Layout and a11y (B-12) | 1366 px table, mobile a11y. Scope and priority? |
 | Script B text promise (Q6, F-12) | Prompt now drops the promise. Build a confirmation SMS (phase 3) or keep dropped? |
 | End of call (Q2) | Needs `agents:sync` and one real call to confirm Alex hangs up. |
+| AI disclosure (2026-12-01) | Request to drop "AI assistant" from the opener. Spec 7.3 and 10 require it and QA grades it; needs the client's legal sign-off before any change. |

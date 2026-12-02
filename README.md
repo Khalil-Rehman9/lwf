@@ -59,6 +59,7 @@ Tạo DB `lwf_alex` trước khi migrate nếu image chưa có. Đăng nhập b�
 | | `ELEVENLABS_WEBHOOK_SECRET` | HMAC post-call | Gọi thật |
 | | `ELEVENLABS_AGENT_ID_A`, `_B` | agent Script A/B | Gọi thật |
 | | `ELEVENLABS_PHONE_NUMBER_ID` | số đã import | Gọi thật |
+| | `ELEVENLABS_VOICE_ID`, `ELEVENLABS_LLM` | giọng và LLM của agent (mặc định Hope, `gpt-6-luna`), áp dụng khi `agents:sync` | Không |
 | Twilio | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | API, verify webhook | Gọi/SMS thật |
 | | `TWILIO_MESSAGING_SERVICE_SID`, `TWILIO_FROM_NUMBER` | gửi SMS | SMS thật |
 | | `TWILIO_LOOKUP_ENABLED` | tra loại số (cell/landline) | Không |

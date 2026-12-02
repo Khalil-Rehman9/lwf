@@ -71,11 +71,11 @@ describe("recording notice and greeting", () => {
   it("first spoken line of both scripts keeps the AI disclosure and adds the recording notice, QA and banned words stay clean", () => {
     for (const v of ["A", "B"] as const) {
       const { firstMessage, prompt } = loadScript(v);
-      expect(firstMessage).toMatch(/an AI assistant for \{\{lo_name\}\} at \{\{company\}\}\. This call may be recorded\./);
+      expect(firstMessage).toMatch(/I'm an AI assistant and this call may be recorded/);
       expect(prompt).toMatch(/may be recorded/); expect(findBannedWord(prompt.replace(/^- Banned phrases.*$/m, "") + firstMessage)).toBeNull();
       const vars = buildDynamicVariables({ ownerNames: "Family Trust", city: "Calabasas", variant: v, slots: [], callbackNumber: "+18185550100", isTest: false });
       const spoken = firstMessage.replace(/\{\{(\w+)\}\}/g, (_, k) => String(vars[k]));
-      expect(spoken).toMatch(/^Hello there\.\.\. This is Jessica, an AI assistant for /); expect(spoken).not.toMatch(/Hi ,/);
+      expect(spoken).toMatch(/^Hi there, this is Jessica, I'm calling for Tal at Light Work Finance\. Full disclosure, I'm an AI assistant/); expect(spoken).not.toMatch(/Hi ,/);
       const qa = runQa([{ role: "agent", message: spoken }]); expect(qa?.identified_as_ai.pass).toBe(true); expect(qa?.banned_words_absent.pass).toBe(true);
     }
   });
@@ -88,7 +88,7 @@ describe("agents:sync configures analysis and the post-call webhook", () => {
     expect(mockEleven.webhookSetups).toEqual(["https://alex.test/api/webhooks/elevenlabs"]);
     for (const spec of mockEleven.agents.values()) {
       expect(spec.postCallWebhookId).toBe("wh_mock"); expect(Object.keys(spec.dataCollection!).sort()).toEqual(["callback_note", "mobile_number", "objection", "outcome", "summary_line", "use_case"]);
-      expect(spec.firstMessage).toContain("This call may be recorded.");
+      expect(spec.firstMessage).toMatch(/this call may be recorded/i);
     }
     expect((await syncAgents("test")).every((x) => !x.changed)).toBe(true);
     const [row] = await db.select().from(schema.agentVersion).where(eq(schema.agentVersion.variant, "A")); expect(row.promptHash).toBeTruthy();
@@ -106,11 +106,15 @@ describe("agents:sync configures analysis and the post-call webhook", () => {
     expect(b.conversation_config.agent.prompt.built_in_tools.end_call).toMatchObject({ type: "system", name: "end_call", params: { system_tool_type: "end_call" } });
     expect(b.conversation_config.agent.prompt.tools.map((t) => t.name)).not.toContain("end_call");
   });
-  it("API body: tts.voice_id only when a voice is set, so an empty env never resets the dashboard voice", () => {
+  it("API body: realism and latency settings go with every sync; voice_id and llm only when set, so an empty env never resets the dashboard choice", () => {
     const base = { name: "Reconnect A", variant: "A" as const, prompt: "p", firstMessage: "f", tools: [], webhookUrl: "https://x.test/w" };
-    expect(buildAgentPayload({ ...base, voiceId: "voice_123" }).conversation_config.tts).toEqual({ voice_id: "voice_123" });
-    expect(buildAgentPayload({ ...base, voiceId: null }).conversation_config).not.toHaveProperty("tts");
-    expect(buildAgentPayload(base).conversation_config).not.toHaveProperty("tts");
+    const c = buildAgentPayload({ ...base, voiceId: "voice_123", llm: "gpt-6-luna" }).conversation_config;
+    expect(c.tts).toMatchObject({ voice_id: "voice_123", model_id: "eleven_v4_turbo", expressive_mode: true, text_normalisation_type: "elevenlabs" });
+    expect(c.turn).toMatchObject({ speculative_turn: true, turn_eagerness: "normal", soft_timeout_config: { timeout_seconds: 3, use_llm_generated_message: false } });
+    expect(c.conversation.background_sound).toMatchObject({ source_type: "preset", source_id: "office2", crossfade_loop: true }); expect(c.conversation.background_sound.volume).toBeLessThanOrEqual(0.15);
+    expect(c.agent.prompt).toMatchObject({ llm: "gpt-6-luna", temperature: 0.4 });
+    expect(buildAgentPayload({ ...base, voiceId: null }).conversation_config.tts).not.toHaveProperty("voice_id");
+    expect(buildAgentPayload(base).conversation_config.tts).not.toHaveProperty("voice_id"); expect(buildAgentPayload(base).conversation_config.agent.prompt).not.toHaveProperty("llm");
   });
   it("voice: empty env = Hope, a female voice name maps to its id, anything else is a raw voice_id", async () => {
     const { resolveVoiceId, FEMALE_VOICES } = await import("@/agents/sync");
@@ -122,7 +126,7 @@ describe("agents:sync configures analysis and the post-call webhook", () => {
   it("scripts: agent is Jessica for the client company (no Reconnect, no Alex), one goodbye then end_call; custom tool renamed to log_call_end", () => {
     for (const v of ["A", "B"] as const) {
       const { firstMessage, prompt } = loadScript(v);
-      expect(firstMessage).toMatch(/This is Jessica, an AI assistant for \{\{lo_name\}\} at \{\{company\}\}/); expect(firstMessage + prompt).not.toMatch(/Reconnect/); expect(firstMessage + prompt).not.toMatch(/Alex/);
+      expect(firstMessage).toMatch(/this is Jessica, I'm calling for \{\{lo_first_name\}\} at \{\{company\}\}/); expect(firstMessage + prompt).not.toMatch(/Reconnect/); expect(firstMessage + prompt).not.toMatch(/Alex/);
       expect(prompt).toContain("Never say goodbye twice"); expect(prompt).toContain("log_call_end and end_call");
       expect(toolSpecs(v, "s").map((t) => t.name)).toContain("log_call_end"); expect(toolSpecs(v, "s").map((t) => t.name)).not.toContain("end_call");
     }
