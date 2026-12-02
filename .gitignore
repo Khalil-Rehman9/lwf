@@ -11,3 +11,4 @@ env.vercel
 *.vercel.env
 .claude
 env.prod
+.vercel

@@ -225,6 +225,49 @@ export async function startSeed(s: Session, persona: Persona, variant: "A" | "B"
   }
 }
 
+// ---------- browser test call ----------
+/** Demo "number" of the browser lead: a 555 number so capture_mobile_number "called" behaves as on a phone, while TEST mode and SMS-off keep every text on the team phones or logged only. */
+export const BROWSER_PHONE = "+15550100005";
+export type BrowserCallOutcome =
+  | { ok: true; callId: string; conversationId: string; token: string; variant: "A" | "B"; variables: Record<string, string | number | boolean> }
+  | { ok: false; skipReason: SkipReason | "dial_failed" };
+/**
+ * Browser test: the operator talks to the real agent from the browser over WebRTC, no phone line. Seeded like Script tests (same kill switch, mode and DNC gates;
+ * never in the stats or on a line). The conversation id comes with the token, so the tools and the post-call webhook find the call from the first turn.
+ */
+export async function startBrowserCall(s: Session, name: string, variant: "A" | "B" = "A", now = new Date()): Promise<BrowserCallOutcome> {
+  need(s);
+  if (variant !== "A" && variant !== "B") throw new InputError("variant must be A or B");
+  if (creditsBlockDialing(await getSettings().catch(() => ({ elevenCredits: null })), now)) return { ok: false, skipReason: "provider_quota" };
+  const lead = await demoLead("seed", name.trim().slice(0, 80) || "Browser test", BROWSER_PHONE);
+  // A browser call left open (tab closed) would keep the demo lead busy: end it so the next one can start. Its transcript still arrives from the webhook.
+  const open = await db.select({ id: schema.call.id }).from(schema.call).where(and(eq(schema.call.leadId, lead.id), inArray(schema.call.status, ["queued", "dialing", "ringing", "in_progress"])));
+  for (const o of open) await advanceStatus(o.id, "ended", { endedAt: now, endedBy: "browser_replaced" }, db, now);
+  const r = await reserveCall({ source: "seed", leadId: lead.id, variant, actor: s.username, now, idempotencyKey: `browser:${s.username}:${now.getTime()}`, userNumber: BROWSER_PHONE, seeded: true });
+  if (!r.ok) return { ok: false, skipReason: r.skipReason };
+  try {
+    const { agentId, versionId } = await agentFor(variant);
+    if (!agentId) throw new Error("agent not configured");
+    const variables = buildDynamicVariables({ ownerNames: lead.ownerNames, firstNames: lead.firstNames, city: lead.city, variant, slots: r.slots, callbackNumber: r.settings.callbackNumber, isTest: true, dialedNumber: BROWSER_PHONE });
+    const t = await getEleven().webrtcToken(agentId);
+    await db.update(schema.call).set({ dialedNumber: BROWSER_PHONE, startedAt: now, answeredAt: now, agentVersionId: versionId, status: "in_progress", elevenConversationId: t.conversationId }).where(eq(schema.call.id, r.call.id));
+    return { ok: true, callId: r.call.id, conversationId: t.conversationId, token: t.token, variant, variables };
+  } catch (e) {
+    log("browser.failed", { callId: r.call.id, err: (e as Error).message.slice(0, 100) });
+    if (classifyDialError(e) === "quota") await noteCreditsRefused(now);
+    await advanceStatus(r.call.id, "ended", { endedAt: now, endedBy: "dial_error" }, db, now); await setOutcome(r.call.id, "failed", "analysis", now);
+    return { ok: false, skipReason: "dial_failed" };
+  }
+}
+/** The browser left the call (End button, tab closed). Marks it ended; transcript, outcome and QA still arrive from the post-call webhook. */
+export async function releaseBrowserCall(s: Session, callId: string, now = new Date()): Promise<{ ended: boolean }> {
+  need(s);
+  const [c] = await db.select().from(schema.call).where(eq(schema.call.id, callId)).limit(1);
+  if (!c || c.dialedNumber !== BROWSER_PHONE || c.status === "ended") return { ended: false };
+  const ended = await advanceStatus(callId, "ended", { endedAt: now, endedBy: c.endedBy ?? "user" }, db, now);
+  return { ended };
+}
+
 // ---------- cron dispatcher ----------
 export type DispatchResult = { blocked?: SkipReason; candidates: number; dialed: number; skipped: number; free: number; /** pending leads held back this tick by their campaign's pace */ paced?: number };
 /** Campaign pace check (pure): room for one more dial under the campaign's own max lines and max dials per minute. */

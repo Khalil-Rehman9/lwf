@@ -158,7 +158,7 @@ export async function updateLeadFlags(s: Session, leadId: string, patch: z.input
 export async function reingest(s: Session, callId: string) { guard(s, "calls_manage"); const { reingestCall } = await import("./calls"); return reingestCall(callId); }
 export async function refetchRecordingAction(s: Session, callId: string) { guard(s, "calls_manage"); const { refetchRecording } = await import("./calls"); return refetchRecording(callId); }
 
-export { callNow, callMe, startSeed } from "./dispatcher";
+export { callNow, callMe, startSeed, startBrowserCall, releaseBrowserCall } from "./dispatcher";
 export { createCampaign, pauseCampaign, resumeCampaign, stopCampaign, duplicateCampaign, eligiblePreview, campaignStats, skipCampaignLead, setCampaignPace, MAX_BULK } from "./campaigns";
 export { previewImport, commitImport } from "./leads-import";
 export { confirmBooking, cancelBooking, moveBooking, markNoShow, markDone, addBookingNote, bookManual, showBookingNumber } from "./booking";

@@ -18,6 +18,7 @@ import { UrlDrawer } from "@/components/rc/drawer";
 import { ActButton, ActForm } from "@/components/rc/action";
 import { PlaybackProvider } from "@/components/rc/playback";
 import { WaveformPlayer } from "@/components/rc/player";
+import { BrowserCall } from "@/components/browser-call";
 import { callMeAction, dialerPauseAction, endCallAction, scheduleCallbackAction, skipQueuedAction } from "@/app/actions/floor";
 import { killSwitchAction } from "@/app/actions/settings";
 import { callNowAction } from "@/app/actions/leads";
@@ -275,6 +276,7 @@ function Drawers({ d, perms, panel, id, drift, nowMs, refresh }: { d: FloorView;
             <InfoBox>Reconnect dials only the number you type. The kill switch, TEST mode and Do not call still apply. The call shows on the Floor once it rings.</InfoBox>
           </ActForm>
         ) : <p className="text-[13px] text-rc-muted">Your role cannot place calls.</p>}
+        {perms.callNow && <div className="mt-5"><PanelSection label="Or talk in your browser"><BrowserCall onDone={refresh} /></PanelSection></div>}
       </UrlDrawer>
 
       <UrlDrawer panel="callback" title={cb?.name ?? "Call back"}>

@@ -69,6 +69,7 @@ Tạo DB `lwf_alex` trước khi migrate nếu image chưa có. Đăng nhập b�
 
 - Kill switch mặc định **ON**: chặn Call me, Call now, seeds, campaign. Chỉ admin tắt; operator bật được.
 - Demo seeds (Settings): agent-to-agent mô phỏng bằng ElevenLabs simulation test `alex-seed-<persona>` (dùng lại, không tạo thêm), chạy tối đa ~45 s, không dùng đường dây Twilio.
+- Gọi thử trong trình duyệt (Floor → New call → "Or talk in your browser"): nói chuyện với agent thật qua micro (WebRTC, `@elevenlabs/client`), không dùng đường dây điện thoại; tool và webhook hoạt động như cuộc gọi thật; tính là seeded (xem trong Calls với "Include seeded").
 - LIVE cần cả hai lớp: DB `mode=live` **và** `OUTBOUND_MODE=live`; thiếu một lớp là TEST.
 - TEST: mọi cuộc gọi chuyển về số test của team; số quốc tế chỉ ở TEST (`TEST_DIAL_COUNTRIES`). LIVE chỉ số US.
 - 11 gate trước khi gọi (`src/lib/gates.ts`), fail closed. Không lộ số đầy đủ; xem số qua Show number (có audit).

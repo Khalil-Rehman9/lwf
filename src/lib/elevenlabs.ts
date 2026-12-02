@@ -45,6 +45,8 @@ export interface ElevenClient {
   ensurePostCallWebhook(url: string): Promise<WebhookSetup>;
   /** Read-only plan usage. null = unknown (no permission, network, odd answer): never treated as an alarm. */
   getCredits(): Promise<ElevenCredits | null>;
+  /** WebRTC session token for a browser test call. The conversation id is known before the browser connects, so the call row carries it from the first turn and the tools and the post-call webhook work as on a phone call. */
+  webrtcToken(agentId: string): Promise<{ token: string; conversationId: string }>;
 }
 export type ElevenCredits = { used: number; limit: number; resetUnix: number | null; /** plan name as ElevenLabs reports it (e.g. "creator"), when given */ tier?: string | null };
 
@@ -86,6 +88,12 @@ export class RealEleven implements ElevenClient {
       if (typeof j.character_count !== "number" || typeof j.character_limit !== "number" || !(j.character_limit > 0)) return null;
       return { used: j.character_count, limit: j.character_limit, resetUnix: typeof j.next_character_count_reset_unix === "number" ? j.next_character_count_reset_unix : null, tier: typeof j.tier === "string" ? j.tier.slice(0, 40) : null };
     } catch { return null; } // a key without that permission, or any failure, is "unknown", not an alarm
+  }
+  async webrtcToken(agentId: string) {
+    const res = await this.req("GET", `/v1/convai/conversation/token?agent_id=${encodeURIComponent(agentId)}`);
+    const j = (await res.json()) as { token?: string; conversation_id?: string };
+    if (!j.token || !j.conversation_id) throw new Error("elevenlabs conversation token missing");
+    return { token: j.token, conversationId: j.conversation_id };
   }
   async outboundCall(r: DialRequest): Promise<DialResult> {
     const res = await this.req("POST", "/v1/convai/twilio/outbound-call", {
@@ -159,7 +167,7 @@ export class RealEleven implements ElevenClient {
   }
 }
 
-export const END_CALL_WHEN = "End the call right after your single goodbye: when the booking or callback is confirmed, the homeowner declined, asked to be removed, said goodbye or thanks, or it is a voicemail. Never wait for another goodbye.";
+export const END_CALL_WHEN = "Ends the call and speaks the message you give it. Call it right after log_call_end, with your single goodbye sentence as the message, when the booking or callback is confirmed, the homeowner declined, asked to be removed, said goodbye or thanks, or it is a voicemail. The goodbye is spoken only here: never say it as a separate reply, and never wait for another goodbye.";
 /**
  * Realism and latency settings sent on every sync (DECISIONS "Natural voice and sales script"). Field names from the agents create/update schema, read 2026-12-01:
  * v4 Turbo with expressive mode (the model may add tags like [laughs]); ElevenLabs normalises numbers so "4 1 2 3" is read digit by digit;
@@ -244,7 +252,9 @@ export class MockEleven implements ElevenClient {
   /** Names of simulation tests the mock "created": one per persona, reused on every run (mirrors the real client). */
   simTests = new Set<string>(); simRuns = 0;
   dials: DialRequest[] = []; conversations = new Map<string, ConversationData>(); failNextDial: boolean | Error = false; agents = new Map<string, AgentSpec>();
-  reset() { this.dials = []; this.conversations.clear(); this.failNextDial = false; this.agents.clear(); this.webhookSetups = []; this.simTests.clear(); this.simRuns = 0; this.credits = null; }
+  reset() { this.dials = []; this.conversations.clear(); this.failNextDial = false; this.agents.clear(); this.webhookSetups = []; this.simTests.clear(); this.simRuns = 0; this.credits = null; this.tokens = 0; }
+  tokens = 0;
+  async webrtcToken(agentId: string) { this.tokens++; return { token: `tok_mock_${agentId}_${this.tokens}`, conversationId: `conv_mock_browser_${this.tokens}` }; }
   async outboundCall(r: DialRequest): Promise<DialResult> {
     if (this.failNextDial) { const e = this.failNextDial instanceof Error ? this.failNextDial : new Error("mock dial failure"); this.failNextDial = false; throw e; }
     this.dials.push(r);

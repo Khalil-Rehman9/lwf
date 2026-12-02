@@ -17,6 +17,7 @@
     "users:set-password": "tsx src/db/set-password.ts"
   },
   "dependencies": {
+    "@elevenlabs/client": "^1.38.0",
     "argon2": "^0.45.2",
     "date-fns": "^4.4.0",
     "date-fns-tz": "^3.2.0",

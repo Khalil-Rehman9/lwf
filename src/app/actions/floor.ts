@@ -1,5 +1,5 @@
 "use server";
-import { callMe } from "@/lib/actions-core";
+import { callMe, startBrowserCall, releaseBrowserCall } from "@/lib/actions-core";
 import { InputError } from "@/lib/dispatcher";
 import { endCall, scheduleCallback, setDialerPaused, skipQueuedLead } from "@/lib/floor-ops";
 import { dialFailText } from "@/components/format";
@@ -20,6 +20,17 @@ export async function dialerPauseAction(fd: FormData): Promise<ActionResult> {
 }
 export async function scheduleCallbackAction(fd: FormData): Promise<ActionResult> {
   return run(async (s) => { await scheduleCallback(s, str(fd, "leadId"), new Date(str(fd, "at"))); return { message: "Callback scheduled." }; });
+}
+/** Browser test call: mints the WebRTC session and the call row; the browser connects with the token and the dynamic variables. */
+export async function browserCallAction(fd: FormData): Promise<ActionResult<{ callId: string; token: string; variant: "A" | "B"; variables: Record<string, string | number | boolean> }>> {
+  return run(async (s) => {
+    const r = await startBrowserCall(s, str(fd, "name"), variantOf(fd));
+    if (!r.ok) throw new InputError(dialFailText(r.skipReason));
+    return { message: "Connecting your microphone to Reconnect.", data: { callId: r.callId, token: r.token, variant: r.variant, variables: r.variables } };
+  }, { revalidate: false });
+}
+export async function browserCallEndedAction(fd: FormData): Promise<ActionResult> {
+  return run(async (s) => { const r = await releaseBrowserCall(s, str(fd, "callId")); return { message: r.ended ? "Browser call ended." : "That call already ended." }; });
 }
 export async function skipQueuedAction(fd: FormData): Promise<ActionResult> {
   return run(async (s) => { await skipQueuedLead(s, str(fd, "campaignId"), str(fd, "leadId")); return { message: "Skipped. Reconnect will not call this homeowner in this campaign." }; });

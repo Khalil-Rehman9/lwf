@@ -172,6 +172,14 @@ Cause (61 s test-call recording): 0.7 to 1.3 s of dead air before every reply an
 - Scripts rewritten as a short sales call: benefit-led hook, assumptive choice of two slots, one objection then one re-ask, expressive tags ([laughs], [sighs]) at most one per turn instead of typed "um". Every safety rule, limit and tool rule is unchanged (tests pin them).
 - Opener keeps the AI disclosure and the recording notice as one natural sentence ("Full disclosure, I'm an AI assistant and this call may be recorded"). Dropping the disclosure was requested and not done: spec 7.3 and 10 require it, QA `identified_as_ai` grades it, and undisclosed AI sales calls to California consumers carry legal risk. Decision for Vincent and the client (see table).
 
+## Browser test call (2026-12-02)
+
+- **What:** New call drawer gets "Or talk in your browser": the operator talks to the real agent over WebRTC from the laptop microphone, no phone line. Needed because the team tests from outside the US and Twilio geo permissions block those numbers.
+- **How:** `startBrowserCall` mints a conversation token (`GET /v1/convai/conversation/token`) which already carries the conversation id, so the call row holds it before the first turn: the agent tools and the post-call webhook find the call exactly as on a phone call. The browser connects with `@elevenlabs/client` and the same dynamic variables a phone call gets.
+- **Safety:** reserved as `source: seed`, `is_seeded: true` on a demo lead with the 555 number `BROWSER_PHONE`: kill switch, mode and DNC gates apply; never on a line, never in the booked rate. Only roles that can place calls (admin, operator) can start one.
+- **Cleanup:** a browser call left open (tab closed) is ended when the operator starts the next one; End marks the call ended and the transcript, outcome and QA still arrive from the webhook.
+- **First live run (2026-12-02):** Khalil booked a slot end to end from the browser (capture_mobile_number, book_appointment, log_call_end, end_call all ok; webhook ingested). The agent spoke the goodbye twice: once as a reply, once inside end_call. The Ending section of both scripts and the end_call tool text now say: log_call_end first, silently, then the single goodbye only as the end_call message. send_sms_summary answered links_not_configured because the info and booking links are empty in Settings.
+
 ## Waiting for Vincent (not changed, spec gaps found in review)
 
 | Item | Question |
