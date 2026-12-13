@@ -1,108 +1,108 @@
 # LWF "Alex" Outbound Caller
 
-Agent giọng nói AI "Alex" (ElevenLabs) gọi chủ nhà NW Los Angeles qua Twilio và đặt slot 10 phút với loan officer Tal Topel.
-Một app Next.js duy nhất: dashboard cho team, webhook, cron và agent tools; Postgres là nơi giữ state.
+AI voice agent "Alex" (ElevenLabs) calls homeowners in NW Los Angeles via Twilio and books 10-minute slots with loan officer Tal Topel.
+A single Next.js app: dashboard for the team, webhooks, cron, and agent tools; Postgres holds state.
 
 ## Stack
 
-Next.js 15 (App Router, TypeScript), Drizzle + Postgres (Supabase), ElevenLabs Conversational AI, Twilio Voice/SMS, Tailwind, vitest, deploy Vercel.
+Next.js 15 (App Router, TypeScript), Drizzle + Postgres (Supabase), ElevenLabs Conversational AI, Twilio Voice/SMS, Tailwind, vitest, deployed on Vercel.
 
-## Cấu trúc
+## Structure
 
 ```
-src/app/        (app)/ màn hình, api/ (auth, cron, webhooks, agent-tools, floor, health, leads)
+src/app/        (app)/ screens, api/ (auth, cron, webhooks, agent-tools, floor, health, leads)
 src/lib/        gates, dispatcher, booking, rbac, settings, queries, providers
 src/agents/     script-a.md, script-b.md, banned-words, sync.ts (agents:sync)
 src/db/         schema, migrations, migrate, seed, set-password
-tests/          vitest (DB thật, provider giả)     e2e/smoke.py  Playwright smoke
-docs/           DECISIONS, SPEC_COVERAGE, test-guide   handoff/  UI preview tĩnh
-.claude/        SPEC.md (nguồn chuẩn), PROJECT_PLAN.md, skills, agents
+tests/          vitest (real DB, mock providers)     e2e/smoke.py  Playwright smoke
+docs/           DECISIONS, SPEC_COVERAGE, test-guide   handoff/  static UI preview
+.claude/        SPEC.md (source of truth), PROJECT_PLAN.md, skills, agents
 ```
 
-## Chạy local
+## Running locally
 
 ```bash
 docker run -d --name lwf-pg -e POSTGRES_PASSWORD=lwf -p 54329:5432 postgres   # DB lwf_alex
-cp .env.example .env.local        # điền AUTH_SECRET, SEED_ADMIN_PASSWORD; MOCK_PROVIDERS=true
+cp .env.example .env.local        # fill in AUTH_SECRET, SEED_ADMIN_PASSWORD; MOCK_PROVIDERS=true
 pnpm install
 pnpm db:migrate && pnpm db:seed
 pnpm dev                          # http://localhost:3000
 ```
 
-Tạo DB `lwf_alex` trước khi migrate nếu image chưa có. Đăng nhập bằng tài khoản seed `admin` (hoặc `SEED_ADMIN_USER`), `operator`, `tal`; mật khẩu của cả ba lấy từ `SEED_ADMIN_PASSWORD`.
+Create the `lwf_alex` database before migrating if the image doesn't have it yet. Log in with the seed account `admin` (or `SEED_ADMIN_USER`), `operator`, `tal`; all three share the password from `SEED_ADMIN_PASSWORD`.
 
 ## Scripts
 
-| Lệnh | Việc |
+| Command | Purpose |
 |---|---|
 | `pnpm dev` / `build` / `start` | Next.js |
 | `pnpm typecheck` / `lint` | tsc, next lint |
-| `pnpm test` | vitest (DB `lwf_alex_test`, tự migrate) |
+| `pnpm test` | vitest (DB `lwf_alex_test`, auto-migrates) |
 | `pnpm db:generate` / `db:migrate` / `db:seed` | Drizzle |
-| `pnpm agents:sync` | đẩy prompt và cấu hình lên ElevenLabs |
-| `pnpm users:set-password` | đặt lại mật khẩu 1 user |
+| `pnpm agents:sync` | push prompts and config to ElevenLabs |
+| `pnpm users:set-password` | reset password for a single user |
 
-## Biến môi trường (tên, mục đích, bắt buộc?)
+## Environment variables (name, purpose, required?)
 
-| Nhóm | Biến | Mục đích | Bắt buộc |
+| Group | Variable | Purpose | Required |
 |---|---|---|---|
-| Core | `DATABASE_URL` | Postgres | Có |
-| | `AUTH_SECRET` | ký session JWT | Có (prod) |
-| | `APP_BASE_URL` | URL công khai, dùng verify chữ ký Twilio | Có (prod) |
-| Chế độ | `OUTBOUND_MODE` | `live` = lớp env của LIVE; mặc định test | Không |
-| | `DIALER_ENABLED` | bật dispatcher tự động | Không |
-| | `MOCK_PROVIDERS` | provider giả, không gọi thật | Local/test |
-| | `TEST_DIAL_COUNTRIES` | nước được gọi ở TEST, mặc định `US,VN` | Không |
-| Bí mật nội bộ | `CRON_SECRET` | Bearer cho `/api/cron/*` | Có (prod) |
-| | `AGENT_TOOL_SECRET` | header cho agent tools | Có (prod) |
-| ElevenLabs | `ELEVENLABS_API_KEY` | cần quyền `convai_write` | Gọi thật |
-| | `ELEVENLABS_WEBHOOK_SECRET` | HMAC post-call | Gọi thật |
-| | `ELEVENLABS_AGENT_ID_A`, `_B` | agent Script A/B | Gọi thật |
-| | `ELEVENLABS_PHONE_NUMBER_ID` | số đã import | Gọi thật |
-| | `ELEVENLABS_VOICE_ID`, `ELEVENLABS_LLM` | giọng và LLM của agent (mặc định Hope, `gpt-6-luna`), áp dụng khi `agents:sync` | Không |
-| Twilio | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | API, verify webhook | Gọi/SMS thật |
-| | `TWILIO_MESSAGING_SERVICE_SID`, `TWILIO_FROM_NUMBER` | gửi SMS | SMS thật |
-| | `TWILIO_LOOKUP_ENABLED` | tra loại số (cell/landline) | Không |
-| Seed | `SEED_ADMIN_USER`, `SEED_ADMIN_PASSWORD` | tài khoản seed | Khi seed |
+| Core | `DATABASE_URL` | Postgres | Yes |
+| | `AUTH_SECRET` | sign session JWT | Yes (prod) |
+| | `APP_BASE_URL` | public URL, used to verify Twilio signatures | Yes (prod) |
+| Mode | `OUTBOUND_MODE` | `live` = LIVE env layer; defaults to test | No |
+| | `DIALER_ENABLED` | enable automatic dispatcher | No |
+| | `MOCK_PROVIDERS` | mock providers, no real calls | Local/test |
+| | `TEST_DIAL_COUNTRIES` | countries allowed in TEST, defaults to `US,VN` | No |
+| Internal secrets | `CRON_SECRET` | Bearer token for `/api/cron/*` | Yes (prod) |
+| | `AGENT_TOOL_SECRET` | header for agent tools | Yes (prod) |
+| ElevenLabs | `ELEVENLABS_API_KEY` | requires `convai_write` permission | Real calls |
+| | `ELEVENLABS_WEBHOOK_SECRET` | HMAC post-call | Real calls |
+| | `ELEVENLABS_AGENT_ID_A`, `_B` | agent Script A/B | Real calls |
+| | `ELEVENLABS_PHONE_NUMBER_ID` | imported phone number | Real calls |
+| | `ELEVENLABS_VOICE_ID`, `ELEVENLABS_LLM` | agent voice and LLM (defaults to Hope, `gpt-6-luna`), applied when running `agents:sync` | No |
+| Twilio | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | API, webhook verification | Real calls/SMS |
+| | `TWILIO_MESSAGING_SERVICE_SID`, `TWILIO_FROM_NUMBER` | send SMS | Real SMS |
+| | `TWILIO_LOOKUP_ENABLED` | look up number type (cell/landline) | No |
+| Seed | `SEED_ADMIN_USER`, `SEED_ADMIN_PASSWORD` | seed account | When seeding |
 
-## Mô hình an toàn
+## Safety model
 
-- Kill switch mặc định **ON**: chặn Call me, Call now, seeds, campaign. Chỉ admin tắt; operator bật được.
-- Demo seeds (Settings): agent-to-agent mô phỏng bằng ElevenLabs simulation test `alex-seed-<persona>` (dùng lại, không tạo thêm), chạy tối đa ~45 s, không dùng đường dây Twilio.
-- Gọi thử trong trình duyệt (Floor → New call → "Or talk in your browser"): nói chuyện với agent thật qua micro (WebRTC, `@elevenlabs/client`), không dùng đường dây điện thoại; tool và webhook hoạt động như cuộc gọi thật; tính là seeded (xem trong Calls với "Include seeded").
-- LIVE cần cả hai lớp: DB `mode=live` **và** `OUTBOUND_MODE=live`; thiếu một lớp là TEST.
-- TEST: mọi cuộc gọi chuyển về số test của team; số quốc tế chỉ ở TEST (`TEST_DIAL_COUNTRIES`). LIVE chỉ số US.
-- 11 gate trước khi gọi (`src/lib/gates.ts`), fail closed. Không lộ số đầy đủ; xem số qua Show number (có audit).
+- Kill switch defaults to **ON**: blocks Call me, Call now, seeds, and campaigns. Only admins can disable it; operators can enable it.
+- Demo seeds (Settings): agent-to-agent simulation using ElevenLabs simulation test `alex-seed-<persona>` (reused, not newly created), runs for up to ~45 s, does not use Twilio phone lines.
+- In-browser test calls (Floor → New call → "Or talk in your browser"): talk to the real agent via microphone (WebRTC, `@elevenlabs/client`), no phone line used; tools and webhooks work like a real call; counted as seeded (visible in Calls with "Include seeded").
+- LIVE requires both layers: DB `mode=live` **and** `OUTBOUND_MODE=live`; missing either layer means TEST.
+- TEST: all calls redirect to the team's test number; international numbers only in TEST (`TEST_DIAL_COUNTRIES`). LIVE allows US numbers only.
+- 11 gates before dialing (`src/lib/gates.ts`), fail closed. Full phone numbers are never exposed; view a number via Show number (audited).
 
-## Vai trò
+## Roles
 
-| Vai trò | Quyền chính |
+| Role | Key permissions |
 |---|---|
-| admin | tất cả: tắt kill switch, đổi mode, SMS, dialer, test numbers, xóa DNC, audit, agent versions |
-| operator | leads, campaign, Call now, thêm DNC, Show number, bật kill switch, Health/QA |
-| viewer (`tal`) | xem, ghi âm, quản lý booking |
+| admin | everything: disable kill switch, change mode, SMS, dialer, test numbers, remove DNC, audit, agent versions |
+| operator | leads, campaign, Call now, add DNC, Show number, enable kill switch, Health/QA |
+| viewer (`tal`) | view, recordings, manage bookings |
 
-Mọi vai trò tự đổi mật khẩu ở `/account` (chip user ở thanh trái). Ma trận đầy đủ: `src/lib/rbac.ts`.
+All roles can change their own password at `/account` (user chip in the left sidebar). Full matrix: `src/lib/rbac.ts`.
 
 ## Deploy (Vercel)
 
-- Deploy từ Git; đổi env xong phải redeploy.
-- Supabase pooler: app dùng transaction pooler cổng **6543**; `db:migrate`, `db:seed`, `agents:sync` dùng session cổng **5432**. RLS bật cho mọi bảng.
-- Cron mỗi phút (`vercel.json`) cần Vercel **Pro**; Hobby xem `docs/DECISIONS.md` mục 4.
-- Đổi schema: chạy `pnpm db:migrate` trước khi push. Đổi prompt: chạy `pnpm agents:sync`.
+- Deploy from Git; redeploy after changing env vars.
+- Supabase pooler: app uses transaction pooler on port **6543**; `db:migrate`, `db:seed`, `agents:sync` use session pooler on port **5432**. RLS is enabled for all tables.
+- Per-minute cron (`vercel.json`) requires Vercel **Pro**; for Hobby see `docs/DECISIONS.md` section 4.
+- Schema changes: run `pnpm db:migrate` before pushing. Prompt changes: run `pnpm agents:sync`.
 
-## Lệnh hữu ích
+## Useful commands
 
 ```bash
-TARGET_USER=operator NEWPW='...' pnpm users:set-password   # mật khẩu >= 12 ký tự, chỉ đọc từ env
+TARGET_USER=operator NEWPW='...' pnpm users:set-password   # password >= 12 chars, read from env only
 pnpm agents:sync
-TEST_DB_NAME=lwf_alex_test2 pnpm test                      # DB test riêng
+TEST_DB_NAME=lwf_alex_test2 pnpm test                      # separate test DB
 ```
 
-## Tài liệu
+## Documentation
 
-- `docs/test-guide.md`: cách test tay và tự động
-- `docs/DECISIONS.md`: các quyết định kỹ thuật
-- `docs/SPEC_COVERAGE.md`: spec nằm ở file nào
-- `.claude/SPEC.md`, `.claude/PROJECT_PLAN.md`: spec và kế hoạch
-- `handoff/index.html`: bản xem trước UI (mở bằng trình duyệt), `handoff/README.md`
+- `docs/test-guide.md`: manual and automated testing guide
+- `docs/DECISIONS.md`: technical decisions
+- `docs/SPEC_COVERAGE.md`: which file covers which part of the spec
+- `.claude/SPEC.md`, `.claude/PROJECT_PLAN.md`: spec and project plan
+- `handoff/index.html`: UI preview (open in browser), `handoff/README.md`
